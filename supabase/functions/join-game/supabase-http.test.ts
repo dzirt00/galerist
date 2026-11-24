@@ -10,7 +10,7 @@ const password = '  пароль 🎨  '
 const salt = Buffer.alloc(16, 7)
 const hash = 'pbkdf2-sha256$600000$' + salt.toString('hex') + '$'
   + pbkdf2Sync(password, salt, 600000, 32, 'sha256').toString('hex')
-const room = {id: gameId, seat_count: 3, occupiedSeatCount: 1, hasPassword: false, turnDurationMinutes: 3}
+const room = {id: gameId, seat_count: 3, occupiedSeatCount: 1, hasPassword: false, turnDurationMinutes: 3, display_name: 'Анна'}
 const environment = {SUPABASE_URL: base, SUPABASE_ANON_KEY: 'fixture-anon-key',
   SUPABASE_SERVICE_ROLE_KEY: 'fixture-service-key'}
 
@@ -100,6 +100,7 @@ Deno.test('join-game: настоящий HTTP и SDK против локальн
     for (const [code, error] of [
       ['LOBBY_NOT_OPEN', 'Комната больше не принимает участников'],
       ['OWN_LOBBY_EXISTS', 'У вас уже есть открытое лобби'],
+      ['LOBBY_MEMBERSHIP_EXISTS', 'Вы уже участвуете в другом лобби. Выйдите из него, чтобы присоединиться к этой комнате.'],
       ['GAME_IN_PROGRESS', 'Вы участвуете в незавершённой партии'],
     ]) {
       await test.step(`WEB-018 ${code}: 409 с ID из SQL и безопасным ответом`, async () => {
@@ -117,7 +118,7 @@ Deno.test('join-game: настоящий HTTP и SDK против локальн
     }
     for (const rpcResult of [
       { code: 'UNKNOWN', gameId }, { code: 'SUCCESS', gameId },
-      { code: 'LOBBY_MEMBERSHIP_EXISTS', gameId },
+      { code: 'LOBBY_MEMBERSHIP_EXISTS', gameId: 'invalid' },
       { code: 'OWN_LOBBY_EXISTS', gameId: 'invalid' },
       { code: 'GAME_IN_PROGRESS' }, { code: null, gameId },
       { ...room, code: 'UNKNOWN', gameId },

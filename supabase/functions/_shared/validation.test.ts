@@ -25,6 +25,7 @@ Deno.test('общая Edge-валидация: вложенные DTO, обяз�
   assert.equal(isCreateGameResult({code: 'SUCCESS', gameId: id}), true)
   assert.equal(isCreateGameResult({code: 'LOBBY_NOT_OPEN', gameId: id}), false)
   assert.equal(isJoinGameRefusal({code: 'OWN_LOBBY_EXISTS', gameId: id}), true)
+  assert.equal(isJoinGameRefusal({code: 'LOBBY_MEMBERSHIP_EXISTS', gameId: id}), true)
   assert.equal(isJoinGameRefusal({code: 'UNKNOWN', gameId: id}), false)
   const row = {creator_id: id, user_id: id, is_ready: false, display_name: 'anna', seat_count: 3,
     turn_duration_minutes: 3, is_bot: false, seat_id: id}

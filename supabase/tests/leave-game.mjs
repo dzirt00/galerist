@@ -4,12 +4,15 @@ export async function testLeaveGameConcurrency({execute, concurrentSql}) {
   const owner = randomUUID()
   const member = randomUUID()
   execute(`INSERT INTO auth.users(id) VALUES ('${owner}'), ('${member}');`)
+  let previousRoom
   const seed = (includeMember = true) => {
     const room = randomUUID()
     const seats = includeMember ? [owner, member] : [owner]
+    if (previousRoom) execute(`UPDATE public.games SET status = 'CLOSED' WHERE id = '${previousRoom}';`)
     execute(`INSERT INTO public.games(id, creator_id, seat_count) VALUES ('${room}', '${owner}', 3);
       INSERT INTO public.game_players(game_id, user_id) VALUES
         ${seats.map(user => `('${room}', '${user}')`).join(', ')};`)
+    previousRoom = room
     return room
   }
   const leave = (room, req) => `public.leave_game('${room}', '${member}', '${req}')`

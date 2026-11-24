@@ -153,8 +153,8 @@ http.createServer(async (req, res) => {
         game.occupiedSeatCount++;
         await pm.state.set(stateKey, state);
       }
-      const { id, seat_count, occupiedSeatCount, hasPassword, turnDurationMinutes } = game;
-      return reply(res, 200, { id, seat_count, occupiedSeatCount, hasPassword, turnDurationMinutes });
+      const { id, seat_count, occupiedSeatCount, hasPassword, turnDurationMinutes, display_name } = game;
+      return reply(res, 200, { id, seat_count, occupiedSeatCount, hasPassword, turnDurationMinutes, display_name });
     }
 
     if (req.method === 'GET' && url.pathname === '/auth/v1/user') {

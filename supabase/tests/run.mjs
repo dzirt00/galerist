@@ -111,6 +111,7 @@ try {
     fixture('join-game.sql'),
     fixture('ready-to-game.sql'),
     fixture('get-game-players.sql'),
+    fixture('lobby-restore.sql'),
     fixture('change-seat-count.sql'),
     fixture('lobby-realtime.sql'),
     fixture('lobby-settings-realtime.sql'),

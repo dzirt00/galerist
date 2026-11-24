@@ -1,3 +1,4 @@
+import {withoutLobbyRestore} from './helpers/without-lobby-restore'
 import {passiveRealtime} from './helpers/passive-realtime'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {enableAutoUnmount, flushPromises, mount} from '@vue/test-utils'
@@ -6,7 +7,7 @@ import GameList from '../app/GameList.vue'
 import CreateGameForm from '../app/CreateGameForm.vue'
 
 const api = vi.hoisted(() => ({invoke: vi.fn(), authenticated: true}))
-vi.mock('nuxt/app', () => ({useNuxtApp: () => ({$supabase: {...passiveRealtime,functions: {invoke: api.invoke}}})}))
+vi.mock('nuxt/app', () => ({useNuxtApp: () => ({$supabase: {...passiveRealtime,functions: {invoke: withoutLobbyRestore(api.invoke)}}})}))
 vi.mock('../app/composable/auth', async () => {
   const {ref} = await import('vue')
   return {useProfile: () => ({
@@ -37,6 +38,7 @@ beforeEach(() => {
 })
 
 async function submit(view: ReturnType<typeof mount>) {
+  await flushPromises()
   await view.findAll('button').find(button => button.text().replace(/\s+/g, ' ') === 'Создать комнату')!.trigger('click')
   const form = view.getComponent(CreateGameForm)
   await form.get('input[type="number"]').setValue('3')
@@ -101,6 +103,7 @@ describe('WEB-004: созданная комната сразу открывае
     let resolve!: (value: unknown) => void
     api.invoke.mockReturnValueOnce(new Promise(done => { resolve = done }))
     const view = mount(App)
+    await flushPromises()
     await view.getComponent(GameList).get('button').trigger('click')
     await submit(view)
     resolve({data: [], error: null})
@@ -113,6 +116,7 @@ describe('WEB-004: созданная комната сразу открывае
     const other = {...game, id: '33333333-3333-4333-8333-333333333333'}
     api.invoke.mockResolvedValueOnce({data: [other], error: null})
     const view = mount(App)
+    await flushPromises()
     await view.getComponent(GameList).get('button').trigger('click')
     await flushPromises()
     let resolve!: (value: unknown) => void

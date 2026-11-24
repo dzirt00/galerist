@@ -37,8 +37,19 @@ assumptions:
     verification: On 2026-11-18 Deno check and one HTTP test with 65 steps passed. RPC P0002 and missing membership returned the exact safe metadata; other failures retained message-only responses. Simulation request events confirmed Auth and get_game_players. Web tests separately covered current-room exit and stale-component suppression.
     source: supabase/functions/get-game-players/index.ts; supabase/functions/get-game-players/supabase-http.test.ts; apps/web/test/leave-game.test.ts
     updated_at: "2026-11-18"
+  - id: join-game-single-lobby
+    status: supported
+    claim: The join-game handler maps a validated LOBBY_MEMBERSHIP_EXISTS RPC result to HTTP 409 with the existing lobby ID and a user-facing error.
+    reason: The real handler and installed SDK ran over HTTP against the existing project-owned Auth and PostgREST fixture. The mock supplies the refusal, while the PostgreSQL tests exercise how it is decided.
+    verification: On 2026-11-24, two Deno tests passed with 50 HTTP steps. The simulation logged 34 join_game RPC requests. The refusal returned the ID from the RPC, and a malformed ID returned 500. The existing success fixtures were updated to include the required display_name before rerunning.
+    source: supabase/functions/join-game/supabase-http.test.ts; postman/mocks/web003-supabase/default.js; supabase/tests/room-restrictions.sql; supabase/tests/room-restrictions.mjs
+    updated_at: "2026-11-24"
 fingerprints:
   - id: creator-id-local-review
     date: "2026-11-12"
     commit: a758f1e99faac9041f43784af4718428b53b6504
+    cli: Postman 1.75.0; working tree contains uncommitted implementation and test changes.
+  - id: join-game-single-lobby-local
+    date: "2026-11-24"
+    commit: c7535b2ce08c5c2c20842efa60aa167dc1528956
     cli: Postman 1.75.0; working tree contains uncommitted implementation and test changes.

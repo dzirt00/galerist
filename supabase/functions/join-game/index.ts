@@ -7,6 +7,7 @@ import {isGameListItem, isJoinGameRefusal} from '../_shared/lobby-validation.ts'
 const errorMessage = {
   LOBBY_NOT_OPEN: 'Комната больше не принимает участников',
   OWN_LOBBY_EXISTS: 'У вас уже есть открытое лобби',
+  LOBBY_MEMBERSHIP_EXISTS: 'Вы уже участвуете в другом лобби. Выйдите из него, чтобы присоединиться к этой комнате.',
   GAME_IN_PROGRESS: 'Вы участвуете в незавершённой партии',
 }
 const isPasswordRow = isObject({password_hash: isString})

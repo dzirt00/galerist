@@ -1,3 +1,4 @@
+import {withoutLobbyRestore} from './helpers/without-lobby-restore'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {enableAutoUnmount, flushPromises, mount} from '@vue/test-utils'
 import {passiveRealtime} from './helpers/passive-realtime.js'
@@ -6,7 +7,7 @@ import CreateGameForm from '../app/CreateGameForm.vue'
 import GameList from '../app/GameList.vue'
 
 const api = vi.hoisted(() => ({invoke: vi.fn()}))
-vi.mock('nuxt/app', () => ({useNuxtApp: () => ({$supabase: {...passiveRealtime, functions: {invoke: api.invoke}}})}))
+vi.mock('nuxt/app', () => ({useNuxtApp: () => ({$supabase: {...passiveRealtime, functions: {invoke: withoutLobbyRestore(api.invoke)}}})}))
 vi.mock('../app/composable/auth', async () => {
   const {ref} = await import('vue')
   return {useProfile: () => ({

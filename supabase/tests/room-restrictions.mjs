@@ -9,12 +9,14 @@ export async function testRoomRestrictions({ setup, execute, concurrentSql }) {
   execute(`${setup}
     INSERT INTO auth.users VALUES
       ('11111111-1111-4111-8111-111111111111'),
-      ('22222222-2222-4222-8222-222222222222');
+      ('22222222-2222-4222-8222-222222222222'),
+      ('33333333-3333-4333-8333-333333333333');
     CREATE TABLE public.restriction_test_results(label text PRIMARY KEY, result jsonb);
     GRANT INSERT ON public.restriction_test_results TO service_role;
   `)
   const user = '11111111-1111-4111-8111-111111111111'
   const other = '22222222-2222-4222-8222-222222222222'
+  const secondOwner = '33333333-3333-4333-8333-333333333333'
   const room = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
   const r1 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
   const r2 = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
@@ -90,6 +92,25 @@ export async function testRoomRestrictions({ setup, execute, concurrentSql }) {
     console.log(`PASS: overlapping ${createFirst ? 'create then join' : 'join then create'} preserves restriction`)
     reset()
   }
+
+  for (const [firstRoom, secondRoom] of [[room, r1], [r1, room]]) {
+    seedOtherRoom()
+    execute(`INSERT INTO public.games(id, creator_id, seat_count) VALUES ('${r1}', '${secondOwner}', 3);
+      INSERT INTO public.game_players(game_id, user_id) VALUES ('${r1}', '${secondOwner}');`)
+    const first = concurrentSql(firstCall(`public.join_game('${firstRoom}', '${user}')`))
+    await waitUntilLocked(first)
+    await Promise.all([first, concurrentSql(resultCall('second', `public.join_game('${secondRoom}', '${user}')`))])
+    execute(`DO $$ BEGIN
+      IF (SELECT result->>'id' FROM public.restriction_test_results WHERE label = 'first') IS DISTINCT FROM '${firstRoom}'
+        OR (SELECT result FROM public.restriction_test_results WHERE label = 'second')
+          IS DISTINCT FROM jsonb_build_object('code', 'LOBBY_MEMBERSHIP_EXISTS', 'gameId', '${firstRoom}')
+        OR (SELECT count(*) FROM public.game_players WHERE user_id = '${user}') <> 1 THEN
+        RAISE EXCEPTION 'Overlapping joins must leave the player in the first lobby only';
+      END IF;
+    END; $$;`)
+    reset()
+  }
+  console.log('PASS: concurrent joins to different open lobbies persist exactly one membership in both orders')
 
   // Status/ownership updates are test transactions, not future start/leave commands.
   // They verify the restoration reader's lock contract in both commit orders.

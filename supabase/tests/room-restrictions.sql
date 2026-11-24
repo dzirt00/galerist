@@ -123,6 +123,20 @@ BEGIN
   IF before_counts IS DISTINCT FROM ARRAY[(SELECT count(*) FROM public.game_players), (SELECT count(*) FROM public.game_creation_requests)] THEN
     RAISE EXCEPTION 'Refused join must not write membership or creation result';
   END IF;
+
+  result := public.join_game(room_a, visitor, 'fixture-hash');
+  IF result->>'id' IS DISTINCT FROM room_a::text
+    OR public.join_game(room_a, visitor) IS DISTINCT FROM result
+    OR public.join_game(room_b, visitor) IS DISTINCT FROM jsonb_build_object('code', 'LOBBY_MEMBERSHIP_EXISTS', 'gameId', room_a)
+    OR (SELECT count(*) FROM public.game_players WHERE user_id = visitor) <> 1 THEN
+    RAISE EXCEPTION 'A participant can retry the same lobby but cannot join another open lobby';
+  END IF;
+  PERFORM public.leave_game(room_a, visitor, gen_random_uuid());
+  IF public.join_game(room_b, visitor)->>'id' IS DISTINCT FROM room_b::text THEN
+    RAISE EXCEPTION 'Leaving the open lobby must allow joining another lobby';
+  END IF;
+  PERFORM public.leave_game(room_b, visitor, gen_random_uuid());
+
   UPDATE public.games SET status = 'GAME_STARTED' WHERE id = room_a;
   IF public.join_game(room_b, u) IS DISTINCT FROM jsonb_build_object('code', 'GAME_IN_PROGRESS', 'gameId', room_a) THEN
     RAISE EXCEPTION 'Active player must not join another lobby';

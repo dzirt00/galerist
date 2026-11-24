@@ -1,3 +1,4 @@
+import {withoutLobbyRestore} from './helpers/without-lobby-restore'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {enableAutoUnmount, flushPromises, mount} from '@vue/test-utils'
 import GameLobby from '../app/GameLobby.vue'
@@ -5,7 +6,7 @@ import App from '../app/app.vue'
 
 const api = vi.hoisted(() => ({invoke: vi.fn(), channel: vi.fn(), removeChannel: vi.fn()}))
 vi.mock('nuxt/app', () => ({useNuxtApp: () => ({$supabase: {
-  functions: {invoke: api.invoke}, channel: api.channel, removeChannel: api.removeChannel,
+  functions: {invoke: withoutLobbyRestore(api.invoke)}, channel: api.channel, removeChannel: api.removeChannel,
 }})}))
 vi.mock('../app/composable/auth', async () => {
   const {ref} = await import('vue')

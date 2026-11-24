@@ -107,6 +107,6 @@ export const isCreateGameResult = isObject({
   code: isOneOf(['SUCCESS', 'OWN_LOBBY_EXISTS', 'GAME_IN_PROGRESS', 'LOBBY_MEMBERSHIP_EXISTS']), gameId: isUUID,
 })
 export const isJoinGameRefusal = isObject({
-  code: isOneOf(['LOBBY_NOT_OPEN', 'OWN_LOBBY_EXISTS', 'GAME_IN_PROGRESS']), gameId: isUUID,
+  code: isOneOf(['LOBBY_NOT_OPEN', 'OWN_LOBBY_EXISTS', 'GAME_IN_PROGRESS', 'LOBBY_MEMBERSHIP_EXISTS']), gameId: isUUID,
 })
 export const isDisplayName = isObject({display_name: isNonEmptyString})
