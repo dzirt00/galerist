@@ -1,5 +1,5 @@
 import {corsHeaders} from '@supabase/supabase-js/cors'
-import {jsonError, withAuthenticatedRequest} from '../_shared/http.ts'
+import {jsonError, lobbyExpiredResponse, withAuthenticatedRequest} from '../_shared/http.ts'
 import {isReadyRequest, isReadyResult} from '../_shared/lobby-validation.ts'
 
 Deno.serve(withAuthenticatedRequest('POST', 'Не удалось изменить готовность', async (_request, {
@@ -26,6 +26,7 @@ Deno.serve(withAuthenticatedRequest('POST', 'Не удалось изменит�
     })
 
     if (supabaseAdminResponse.error) {
+      if (supabaseAdminResponse.error.code === 'P1011') return lobbyExpiredResponse(body.gameId)
       if (supabaseAdminResponse.error.code === 'P0002') {
         return jsonError(404, 'Комната или участник не найдены')
       }

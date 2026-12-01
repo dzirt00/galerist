@@ -1,4 +1,4 @@
-import {jsonError, withAuthenticatedRequest} from '../_shared/http.ts'
+import {jsonError, lobbyExpiredResponse, withAuthenticatedRequest} from '../_shared/http.ts'
 import {
   isRemoveBot,
   isResponseRemoveBot, isResponseRemoveBotError
@@ -27,6 +27,7 @@ Deno.serve(withAuthenticatedRequest('POST', 'Ошибка чтения запи�
   })
 
   if (error) {
+    if (error.code === 'P1011') return lobbyExpiredResponse(body.gameId)
     if (error.code === '22023') {
       return jsonError(400, 'Некорректные параметры удаления бота')
     }

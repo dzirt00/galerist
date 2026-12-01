@@ -11,6 +11,10 @@ export function jsonError(status: number, error: string, details?: {code: string
   return Response.json({...details, error}, {status, headers: corsHeaders})
 }
 
+export function lobbyExpiredResponse(gameId: string): Response {
+  return jsonError(409, 'Комната закрыта: с момента создания прошёл час.', {code: 'LOBBY_EXPIRED', gameId})
+}
+
 // The handler owns payload validation and authorization for the specific action.
 export function withAuthenticatedRequest(
   method: 'GET' | 'POST',

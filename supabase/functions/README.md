@@ -204,3 +204,43 @@ supabase/deploy/.bundles. Не редактировать их вместо ис
 в Dashboard; после работы остановить сервер. Подготовка не публикует функции
 и не применяет SQL автоматически. Объединение рассчитано на текущие ациклические
 модули без default exports; при новых зависимостях повторить HTTP-проверку сборок.
+
+## Запуск партии и срок лобби
+
+Миграции `20261201000000_lobby_expiry.sql` и `20261201000100_start_game.sql`
+добавляют срок комнаты и серверный снимок. В Supabase с `pg_cron` миграция
+регистрирует ежеминутное задание `galerist-expire-lobbies`. Проверки срока под
+блокировкой комнаты действуют и между запусками задания. Для открытых комнат
+без исторической даты час отсчитывается от применения миграции.
+
+`start-game` использует собранный публичный API движка. Команды из корня репозитория
+проверяют обработчик и готовят один файл для Dashboard.
+
+```powershell
+npm run build --workspace=@galerist/game-engine
+deno test --allow-env --config supabase/functions/start-game/deno.json supabase/functions/start-game/http.test.ts
+deno bundle --config supabase/functions/start-game/deno.json supabase/functions/start-game/index.ts -o supabase/deploy/.bundles/start-game.js
+```
+
+Для публикации этапа нужны обе миграции, новый `start-game` и обновлённые
+`get-game-players`, `join-game`, `ready-to-game`, `change-settings-game`,
+`get-own-lobby`, `add-bot`, `remove-player` и `leave-game`. Обновлённый веб-клиент
+использует коды `GAME_STARTED` и `LOBBY_EXPIRED` из `get-game-players`. POST запуска
+и GET проекции проверяют пользователя через Supabase Auth. Снимок доступен
+серверной роли, персональная проекция возвращается с `Cache-Control: no-store`.
+
+### Облачная публикация 2026-12-01
+
+Обе миграции этапа применены одной транзакцией через Dashboard проекта
+`galerist` (`mrbrfnxpepogfhmwvdbx`). Этот путь оставляет историю миграций CLI
+без новых записей. Dashboard подтвердил публикацию всех девяти перечисленных
+функций. Для нового `start-game` выключен шлюз legacy JWT по подтверждению
+пользователя. Проект подписывает токены ключом ECC, а обработчик проверяет
+Bearer-токен через Supabase Auth.
+
+Облачный SQL-прогон под `service_role` подтвердил запуск, повтор, отсутствие
+начатой комнаты в списке, отказ постороннему в чтении снимка и отказ входа
+после срока. Данные прогона откатились. Задание `galerist-expire-lobbies`
+активно, последний проверенный запуск успешен. Все девять обработчиков
+вернули 204 на OPTIONS и 401 с пользовательским текстом при запросах без
+токена. Веб-клиент проверен локальной сборкой.

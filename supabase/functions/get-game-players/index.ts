@@ -1,5 +1,5 @@
 import {corsHeaders} from '@supabase/supabase-js/cors'
-import {jsonError, withAuthenticatedRequest} from '../_shared/http.ts'
+import {jsonError, lobbyExpiredResponse, withAuthenticatedRequest} from '../_shared/http.ts'
 import {isGameIdRequest, isGamePlayersRows} from '../_shared/lobby-validation.ts'
 
 Deno.serve(withAuthenticatedRequest('POST', 'Не удалось загрузить состав комнаты', async (_request, {
@@ -24,6 +24,8 @@ Deno.serve(withAuthenticatedRequest('POST', 'Не удалось загрузи�
     })
 
     if (supabaseAdminResponse.error) {
+      if (supabaseAdminResponse.error.code === 'P1011') return lobbyExpiredResponse(body.gameId)
+      if (supabaseAdminResponse.error.code === 'P1012') return jsonError(409, 'Партия запущена.', {code: 'GAME_STARTED', gameId: body.gameId})
       if (supabaseAdminResponse.error.code === 'P0002') {
         return jsonError(404, 'Комната или участник не найдены', {code: 'LOBBY_ACCESS_LOST', gameId: body.gameId})
       }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed, onUnmounted, ref} from 'vue'
+import {computed, onMounted, onUnmounted, ref} from 'vue'
 import {useNuxtApp} from 'nuxt/app'
 import type {GameListItem} from './types/lobby'
 import {
@@ -8,7 +8,7 @@ import {
   isSettingsResult,
   isSeatCount,
   isTurnDurationMinutes,
-  isAddBot, isResponseDeleteUser
+  isAddBot, isResponseDeleteUser, readSetupView, type SetupView
 } from './utils/lobby-validation'
 import {getFunctionErrorMessage, getFunctionError} from './utils/api-errors'
 
@@ -50,10 +50,12 @@ const emit = defineEmits<{
   busyChange: [value: boolean]
   changeData: [value: ChangeData]
   occupiedSeatCountChange: [value: number]
-  leaveRoom: [value: string]
+  leaveRoom: [value?: string]
+  gameStarted: [value: SetupView]
 }>()
 let active = true
 let refreshPending = false
+let lobbyEnded = false
 onUnmounted(() => {
   active = false
 })
@@ -116,6 +118,9 @@ const playerRows = computed(() => (playerList.value ?? []).map(player => ({
       player.seat_id)) || player.user_id === props.profileId
 })))
 const toggleReady = () => isReady(changeReady.value)
+const hasValidStartRoster = computed(() => playerList.value !== null && props.joinedGame !== null &&
+  isSeatCount(playerList.value.length) && playerList.value.length <= props.joinedGame.seat_count)
+const areAllPlayersReady = computed(() => playerList.value?.every(player => player.isReady) === true)
 const isReadyToGame = computed(() => {
   if (isRefreshGame.value) {
     return 'Идет обновление данных'
@@ -127,11 +132,14 @@ const isReadyToGame = computed(() => {
     return 'Для запуска нужны минимум два участника'
   }
 
-  if (!(playerList.value.every(el => el.isReady))) {
+  if (!areAllPlayersReady.value) {
     return 'Не все участники готовы'
   }
+  if (!hasValidStartRoster.value) return 'Состав превышает вместимость комнаты'
   return 'Комната готова к запуску'
 })
+const isStartDisabled = computed(() => areSettingsDisabled.value || !hasValidStartRoster.value ||
+  !areAllPlayersReady.value)
 
 let pendingBotRequest: PendingBotRequest | null = null
 if (props.joinedGame && props.joinedGame.id !== null) {
@@ -149,11 +157,58 @@ if (props.joinedGame && props.joinedGame.id !== null) {
   onUnmounted(() => $supabase.removeChannel(channel))
 }
 
+// Reconcile after a missed broadcast or an unavailable Realtime channel.
+let refreshTimer: ReturnType<typeof setInterval> | undefined
+onMounted(() => { refreshTimer = setInterval(() => { void refreshGame() }, 30_000) })
+onUnmounted(() => clearInterval(refreshTimer))
+
+async function loadSetup(gameId: string, start: boolean) {
+  const response = start
+    ? await $supabase.functions.invoke('start-game', {body: {gameId}})
+    : await $supabase.functions.invoke(`start-game?gameId=${encodeURIComponent(gameId)}`, {method: 'GET'})
+  if (!active || lobbyEnded) return
+  if (response.error) {
+    const failure = await getFunctionError(response.error, start
+      ? 'Не удалось запустить партию. Попробуйте ещё раз.'
+      : 'Не удалось загрузить подготовку партии. Попробуйте ещё раз.')
+    if (!active || lobbyEnded) return
+    if (failure.code === 'LOBBY_EXPIRED' && failure.gameId === gameId) {
+      lobbyEnded = true
+      emit('leaveRoom', failure.message)
+      return
+    }
+    message.value = failure.message
+    return
+  }
+  const setup = readSetupView(response.data, gameId, props.profileId)
+  if (!setup) {
+    message.value = 'Некорректный ответ сервера'
+    return
+  }
+  lobbyEnded = true
+  emit('gameStarted', setup)
+}
+
+async function startGame() {
+  if (isStartDisabled.value || !props.joinedGame || lobbyEnded) return
+  const gameId = props.joinedGame.id
+  isCommandPending.value = true
+  emit('busyChange', true)
+  message.value = ''
+  try {
+    await loadSetup(gameId, true)
+  } catch {
+    if (active) message.value = 'Не удалось запустить партию. Попробуйте ещё раз.'
+  } finally {
+    await finishCommand()
+  }
+}
+
 // Release only the state owned by the command, then drain a queued roster read.
 const finishCommand = async () => {
   isCommandPending.value = false
   if (active) emit('busyChange', false)
-  if (active && refreshPending) await refreshGame()
+  if (active && !lobbyEnded && refreshPending) await refreshGame()
 }
 
 const isReady = async (value: boolean) => {
@@ -189,7 +244,7 @@ const isReady = async (value: boolean) => {
 
 const refreshGame = async () => {
 
-  if (!active || props.joinedGame === null) return
+  if (!active || lobbyEnded || props.joinedGame === null) return
 
   if (isBusy.value) {
     refreshPending = true
@@ -211,10 +266,16 @@ const refreshGame = async () => {
     if (response.error) {
       const errorMessage = await getFunctionError(response.error, 'Что то пошло не так')
       if (!active) return
-      if ('code' in errorMessage && 'gameId' in errorMessage && errorMessage.code === 'LOBBY_ACCESS_LOST' &&
-        errorMessage.gameId === props.joinedGame.id) {
-        emit('leaveRoom', 'Участник удален')
-        return
+      if (errorMessage.gameId === props.joinedGame.id) {
+        if (errorMessage.code === 'GAME_STARTED') {
+          await loadSetup(errorMessage.gameId, false)
+          return
+        }
+        if (errorMessage.code === 'LOBBY_ACCESS_LOST' || errorMessage.code === 'LOBBY_EXPIRED') {
+          lobbyEnded = true
+          emit('leaveRoom', errorMessage.code === 'LOBBY_EXPIRED' ? errorMessage.message : undefined)
+          return
+        }
       }
       message.value = errorMessage.message
       return
@@ -247,7 +308,7 @@ const refreshGame = async () => {
       message.value = 'Что то пошло не так'
     }
   } catch {
-    message.value = 'Что то пошло не так'
+    if (active) message.value = 'Не удалось обновить состояние комнаты. Попробуйте ещё раз.'
   } finally {
     isRefreshGame.value = false
     if (active) emit('busyChange', false)
@@ -333,7 +394,8 @@ const leaveGame = async () => {
     if ((isResponseDeleteUser(data) && data.gameId === props.joinedGame?.id)) {
       pendingLeaveGameRequest.value = null
       refreshPending = false
-      emit('leaveRoom', 'выход подтверждён')
+      lobbyEnded = true
+      emit('leaveRoom')
       return
     }
     message.value = 'Что то пошло не так'
@@ -498,6 +560,7 @@ const editChangeSeatCount = async () => {
         <button type="submit" :disabled="areSettingsDisabled">Изменить</button>
       </form>
       <button type="button" :disabled="areSettingsDisabled" @click="addBot">Добавить бота</button>
+      <button type="button" :disabled="isStartDisabled" @click="startGame">Запустить партию</button>
     </section>
   </section>
   <p>{{ isReadyToGame }}</p>

@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict'
+import {restoreGameState} from '@galerist/game-engine'
+
+const gameId = '33333333-3333-4333-8333-333333333333'
+const owner = '11111111-1111-4111-8111-111111111111'
+const member = '22222222-2222-4222-8222-222222222222'
+const outsider = '44444444-4444-4444-8444-444444444444'
+const players = [
+  {id: owner, kind: 'human', name: 'анна'},
+  {id: member, kind: 'human', name: 'борис'},
+]
+const environment = {SUPABASE_URL: 'https://supabase.test', SUPABASE_ANON_KEY: 'test-anon',
+  SUPABASE_SERVICE_ROLE_KEY: 'test-service'}
+
+Deno.test('start-game uses the engine on the server and projects the saved setup separately per member', async () => {
+  const savedEnv = Object.fromEntries(Object.keys(environment).map(key => [key, Deno.env.get(key)]))
+  const originalServe = Deno.serve
+  const originalFetch = globalThis.fetch
+  let handler!: (request: Request) => Promise<Response>
+  let snapshot: unknown
+  let writes = 0
+  let expired = false
+
+  Deno.serve = ((value: typeof handler) => { handler = value }) as unknown as typeof Deno.serve
+  try {
+    for (const [key, value] of Object.entries(environment)) Deno.env.set(key, value)
+    globalThis.fetch = async (input, init) => {
+      const request = new Request(input, init)
+      const path = new URL(request.url).pathname
+      if (path === '/auth/v1/user') {
+        const id = request.headers.get('authorization')?.replace('Bearer ', '')
+        return Response.json({id, aud: 'authenticated', role: 'authenticated'})
+      }
+      assert.equal(request.headers.get('apikey'), environment.SUPABASE_SERVICE_ROLE_KEY)
+      const body = await request.json()
+      assert.equal(body.p_game_id, gameId)
+      if (path.endsWith('/get_game_players')) {
+        return Response.json({code: expired ? 'P1011' : 'P1012', message: 'private lifecycle diagnostic'}, {status: 400})
+      }
+      if (path.endsWith('/get_setup_snapshot')) {
+        return Response.json(players.some(player => player.id === body.p_user_id) ? snapshot : null)
+      }
+      if (body.p_user_id !== owner) {
+        return Response.json({code: '42501', message: 'private SQL diagnostic'}, {status: 403})
+      }
+      if (expired) return Response.json({code: 'P1011', message: 'private expiry diagnostic'}, {status: 400})
+      if (path.endsWith('/prepare_game_start')) {
+        return Response.json(snapshot ? {snapshot} : {players})
+      }
+      assert.ok(path.endsWith('/start_game'))
+      assert.deepEqual(body.p_players, players)
+      snapshot = body.p_snapshot
+      writes++
+      return Response.json(snapshot)
+    }
+    await import('./index.ts')
+    const post = (viewer: string) => handler(new Request('https://edge.test/start-game', {
+      method: 'POST', headers: {authorization: 'Bearer ' + viewer},
+      body: JSON.stringify({gameId, userId: owner}),
+    }))
+    const get = (viewer: string) => handler(new Request('https://edge.test/start-game?gameId=' + gameId, {
+      headers: {authorization: 'Bearer ' + viewer},
+    }))
+    const forbidden = await post(member)
+    assert.equal(forbidden.status, 403)
+    assert.doesNotMatch(await forbidden.text(), /private SQL diagnostic/)
+    expired = true
+    const tooLate = await post(owner)
+    assert.equal(tooLate.status, 409)
+    assert.equal((await tooLate.json()).code, 'LOBBY_EXPIRED')
+    assert.equal(writes, 0)
+    expired = false
+
+    const response = await post(owner)
+    assert.equal(response.status, 200)
+    assert.equal(response.headers.get('cache-control'), 'no-store')
+    const first = await response.json()
+    const state = restoreGameState(snapshot)
+    assert.equal(state.phase, 'setup')
+    assert.equal(state.config.playerCount, 2)
+    assert.equal(first.gameId, gameId)
+    assert.equal(first.projection.phase, 'setup')
+    assert.deepEqual(first.projection.config, {playerCount: 2})
+    assert.deepEqual(first.projection.privateGoals.goalsByPlayer, {[owner]: state.privateGoals.goalsByPlayer[owner]})
+    assert.deepEqual(first.projection.visitorBag, {visitorCount: state.visitorBag.visitors.length})
+    assert.equal('snapshot' in first, false)
+    const second = await (await get(member)).json()
+    assert.deepEqual(second.projection.privateGoals.goalsByPlayer, {[member]: state.privateGoals.goalsByPlayer[member]})
+    assert.equal((await get(outsider)).status, 404)
+    assert.deepEqual(await (await post(owner)).json(), first)
+    assert.equal(writes, 1)
+
+    await import('../get-game-players/index.ts')
+    const readRoster = () => handler(new Request('https://edge.test/get-game-players', {
+      method: 'POST', headers: {authorization: 'Bearer ' + member},
+      body: JSON.stringify({gameId}),
+    }))
+    const started = await readRoster()
+    assert.equal(started.status, 409)
+    assert.deepEqual(await started.json(), {gameId, code: 'GAME_STARTED', error: 'Партия запущена.'})
+    expired = true
+    const closed = await readRoster()
+    assert.equal(closed.status, 409)
+    assert.equal((await closed.json()).code, 'LOBBY_EXPIRED')
+  } finally {
+    Deno.serve = originalServe
+    globalThis.fetch = originalFetch
+    for (const [key, value] of Object.entries(savedEnv)) {
+      if (value === undefined) Deno.env.delete(key)
+      else Deno.env.set(key, value)
+    }
+  }
+})

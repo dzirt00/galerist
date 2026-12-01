@@ -1,5 +1,5 @@
 import {corsHeaders} from '@supabase/supabase-js/cors'
-import {jsonError, withAuthenticatedRequest} from '../_shared/http.ts'
+import {jsonError, lobbyExpiredResponse, withAuthenticatedRequest} from '../_shared/http.ts'
 import {isChangeSettingsGameRequest, isSettingsRow} from '../_shared/lobby-validation.ts'
 
 Deno.serve(withAuthenticatedRequest('POST', 'Ошибка чтения записей', async (_request, {user, createAdminClient}) => {
@@ -25,6 +25,7 @@ Deno.serve(withAuthenticatedRequest('POST', 'Ошибка чтения запи�
   })
 
   if (error) {
+    if (error.code === 'P1011') return lobbyExpiredResponse(body.gameId)
     if (error.code === 'P0002') {
       return jsonError(400, 'Невозможно изменить настройки комнаты')
     }

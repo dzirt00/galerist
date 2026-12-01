@@ -5,6 +5,7 @@ import {
   isNonEmptyString,
   isObject,
   isOneOf,
+  isRecord,
   isString,
   isUUID, isUUIDorNull
 } from './validation'
@@ -73,3 +74,27 @@ export function isResponseDeleteUser(value: unknown): value is DeleteUser {
   return isResponseDeleteUserShare(value) && !('code' in value)
 }
 export const isProfile = isObject({id: isNonEmptyString, created_at: isNonEmptyString, display_name: isNonEmptyString})
+
+const isSetupGoal = isObject({id: isNonEmptyString})
+const isSetupGoals = isObject({curatorGoal: isSetupGoal, dealerGoal: isSetupGoal})
+const isSetupResponseShape = isObject({
+  gameId: isUUID,
+  projection: isObject({
+    phase: isOneOf(['setup']),
+    players: isArrayOf(isObject({id: isUUID, name: isNonEmptyString, kind: isOneOf(['human', 'bot'])})),
+    currentStartingLocationPlayerId: isUUID,
+    privateGoals: isObject({goalsByPlayer: isRecord}),
+  }),
+})
+
+export function readSetupView(data: unknown, gameId: string, viewerId: string) {
+  if (!isSetupResponseShape(data) || data.gameId !== gameId) return null
+  const {players, currentStartingLocationPlayerId, privateGoals} = data.projection
+  const goals = privateGoals.goalsByPlayer[viewerId]
+  if (!isSetupGoals(goals) || Object.keys(privateGoals.goalsByPlayer).length !== 1 ||
+    !isSeatCount(players.length) || !players.some(player => player.id === viewerId && player.kind === 'human') ||
+    !players.some(player => player.id === currentStartingLocationPlayerId)) return null
+  return {gameId, players, currentStartingLocationPlayerId, goals}
+}
+
+export type SetupView = NonNullable<ReturnType<typeof readSetupView>>

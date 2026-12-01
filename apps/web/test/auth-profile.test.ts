@@ -8,6 +8,10 @@ import SignInForm from '../app/SignInForm.vue'
 const api = vi.hoisted(() => ({
   getSession: vi.fn(),
   signInWithOtp: vi.fn(),
+  signOut: vi.fn(),
+  onAuthStateChange: vi.fn(),
+  unsubscribe: vi.fn(),
+  removeChannel: vi.fn(),
   from: vi.fn(),
   select: vi.fn(),
   eq: vi.fn(),
@@ -18,7 +22,9 @@ const api = vi.hoisted(() => ({
 vi.mock('nuxt/app', () => ({
   useNuxtApp: () => ({
     $supabase: {...passiveRealtime,
-      auth: { getSession: api.getSession, signInWithOtp: api.signInWithOtp },
+      removeChannel: api.removeChannel,
+      auth: {getSession: api.getSession, signInWithOtp: api.signInWithOtp,
+        signOut: api.signOut, onAuthStateChange: api.onAuthStateChange},
       from: api.from,
       functions: {invoke: withoutLobbyRestore(api.invoke)},
     },
@@ -45,6 +51,9 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/')
   api.getSession.mockResolvedValue(signedOut)
   api.signInWithOtp.mockResolvedValue({ error: null })
+  api.signOut.mockResolvedValue({error: null})
+  api.onAuthStateChange.mockReturnValue({data: {subscription: {unsubscribe: api.unsubscribe}}})
+  api.removeChannel.mockResolvedValue('ok')
   api.from.mockReturnValue({ select: api.select })
   api.select.mockReturnValue({ eq: api.eq })
   api.eq.mockReturnValue({ maybeSingle: api.maybeSingle })
@@ -290,4 +299,47 @@ describe('WEB-001: вход и собственный профиль', () => {
     expect(wrapper.get('[role="status"]').text()).toContain('Письмо отправлено')
     expect(wrapper.text()).not.toContain('Ссылка недействительна или устарела')
   })
+})
+
+it('ошибка выхода из аккаунта сохраняет лобби, подтверждённый выход закрывает подписку', async () => {
+  const gameId = '33333333-3333-4333-8333-333333333333'
+  api.getSession.mockResolvedValue(signedIn)
+  const wrapper = mount(App)
+  await flushPromises()
+  await wrapper.findAll('button').find(button => button.text() === 'Создать комнату')!.trigger('click')
+  await wrapper.get('#countPlayers').setValue('2')
+  api.invoke.mockResolvedValueOnce({data: {id: gameId, creator_id: userId, seat_count: 2, hasPassword: false,
+    occupiedSeats: [{user_id: userId}], turnDurationMinutes: 3, display_name: 'анна'}, error: null})
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  expect(wrapper.find('[aria-label="Лобби"]').exists()).toBe(true)
+  const signOut = wrapper.findAll('button').find(button => button.text() === 'Выйти из аккаунта')!
+  expect(wrapper.text()).toContain('Выйти из комнаты')
+  api.signOut.mockResolvedValueOnce({error: {message: 'Сервер отклонил выход'}})
+  await signOut.trigger('click')
+  await flushPromises()
+  expect(wrapper.text()).toContain('Сервер отклонил выход')
+  expect(wrapper.find('[aria-label="Лобби"]').exists()).toBe(true)
+  await signOut.trigger('click')
+  await flushPromises()
+  expect(api.signOut).toHaveBeenLastCalledWith({scope: 'local'})
+  expect(api.invoke.mock.calls.some(([endpoint]) => endpoint === 'leave-game')).toBe(false)
+  expect(wrapper.find('[aria-label="Лобби"]').exists()).toBe(false)
+  expect(wrapper.findComponent(SignInForm).exists()).toBe(true)
+  expect(api.removeChannel).toHaveBeenCalled()
+  wrapper.unmount()
+  expect(api.unsubscribe).toHaveBeenCalledOnce()
+})
+
+it('событие выхода инвалидирует ответ незавершённого запроса профиля', async () => {
+  api.getSession.mockResolvedValue(signedIn)
+  const query = deferred<{data: typeof ownProfile, error: null}>()
+  api.maybeSingle.mockReturnValueOnce(query.promise)
+  const wrapper = mount(App)
+  await flushPromises()
+  api.onAuthStateChange.mock.calls[0]![0]('SIGNED_OUT')
+  query.resolve({data: ownProfile, error: null})
+  await flushPromises()
+  expect(wrapper.text()).not.toContain('Мой профиль')
+  expect(wrapper.findComponent(SignInForm).exists()).toBe(true)
 })

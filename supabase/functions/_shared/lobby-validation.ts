@@ -110,3 +110,7 @@ export const isJoinGameRefusal = isObject({
   code: isOneOf(['LOBBY_NOT_OPEN', 'OWN_LOBBY_EXISTS', 'GAME_IN_PROGRESS', 'LOBBY_MEMBERSHIP_EXISTS']), gameId: isUUID,
 })
 export const isDisplayName = isObject({display_name: isNonEmptyString})
+
+export const isGameStartRoster = isObject({
+  players: isArrayOf(isObject({id: isUUID, name: isNonEmptyString, kind: isOneOf(['human', 'bot'])})),
+})

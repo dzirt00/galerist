@@ -1,4 +1,4 @@
-import {jsonError, withAuthenticatedRequest} from '../_shared/http.ts'
+import {jsonError, lobbyExpiredResponse, withAuthenticatedRequest} from '../_shared/http.ts'
 import {corsHeaders} from '@supabase/supabase-js/cors'
 import {verifyGamePassword} from './game-password.ts'
 import {isRecord, isUUID, isObject, isString} from '../_shared/validation.ts'
@@ -43,6 +43,7 @@ Deno.serve(withAuthenticatedRequest('POST', 'Не удалось присоед�
     p_game_id: gameId, p_user_id: user.id, p_verified_password_hash: verifiedHash,
   })
   if (result.error) {
+    if (result.error.code === 'P1011') return lobbyExpiredResponse(gameId)
     if (result.error.code === 'P0002') return fail(404, 'Комната не найдена')
     if (result.error.code === 'P1001') return fail(403, 'Неверный пароль')
     if (result.error.code === 'P1002') return fail(409, 'Свободных мест нет')
