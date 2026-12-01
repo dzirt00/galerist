@@ -1,18 +1,23 @@
-import {determineAvailableMarketColumns, projectEventsForViewer, projectGameForViewer} from '@galerist/game-engine'
+import {determineAvailableMarketColumns, getFinalAuctionChoice, projectEventsForViewer, projectGameForViewer} from '@galerist/game-engine'
 import {corsHeaders} from '@supabase/supabase-js/cors'
-import {previewOrderReveal, type OrderReveal} from './order-reveal.ts'
+import {applyEjectionOrderReveal, previewOrderReveal, type EjectionOrderReveal, type OrderReveal} from './order-reveal.ts'
+import type {TurnClock} from './game-validation.ts'
 
 export function gameView(
   state: Parameters<typeof projectGameForViewer>[0], stateVersion: number, creatorId: string, viewerId: string,
   events: readonly {type: string}[] = [],
   turnSubmitted = false,
   journal?: readonly {stateVersion: number, events: readonly {type: string}[]}[],
-  orderReveal?: OrderReveal,
+  orderReveal?: OrderReveal | EjectionOrderReveal,
+  turnClock?: TurnClock | null,
 ) {
   const projection = projectGameForViewer(state, viewerId)
-  const preview = orderReveal && previewOrderReveal(state, orderReveal)
+  const isEjectionReveal = orderReveal?.type === 'revealEjectionOrders'
+  const chooserId = isEjectionReveal ? state.pendingEjectionOpportunity?.playerId : state.activePlayerId
+  const preview = orderReveal?.type === 'revealOrders' ? previewOrderReveal(state, orderReveal)
+    : isEjectionReveal && chooserId ? applyEjectionOrderReveal(state, chooserId, orderReveal).state : undefined
   const orders = preview?.orderMarket
-  const board = viewerId === state.activePlayerId && preview?.playerBoards.find((item: {playerId: string}) => item.playerId === viewerId)
+  const board = viewerId === chooserId && preview?.playerBoards.find((item: {playerId: string}) => item.playerId === viewerId)
   return {
     gameId: state.id,
     stateVersion,
@@ -23,9 +28,12 @@ export function gameView(
     }} : projection,
     events: projectEventsForViewer(events, state, viewerId),
     turnSubmitted,
+    turnClock: turnClock ?? null,
+    finalAuctionChoice: getFinalAuctionChoice(state),
     availableMarketColumns: determineAvailableMarketColumns(state, viewerId),
     ...(orderReveal && {orderReveal: {
-      allowsManagement: !orderReveal.turn.management,
+      allowsManagement: orderReveal.type === 'revealOrders' && !orderReveal.turn.management,
+      ...(isEjectionReveal && {ejection: true}),
       ...(board && {slots: [1, 2, 3].flatMap(slot => {
         const order = board.boardOrders[slot]
         return order.orderStatus === 'unfulfilled' ? [] : [{slot, occupied: order.orderId !== null}]

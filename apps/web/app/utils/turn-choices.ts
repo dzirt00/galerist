@@ -27,15 +27,17 @@ const visitorOptions = (items: readonly Visitor[]) => items.map(item => ({value:
 const numberedOptions = (count: number) => Array.from({length: count}, (_, index) => ({value: String(index + 1), label: String(index + 1)}))
 
 export function turnChoices(projection: PlayingProjection, owner: Board, playerId: string, availableColumns: readonly number[],
-  orderReveal?: {slots?: {slot: 1 | 2 | 3, occupied: boolean}[]}) {
+  orderReveal?: {slots?: {slot: 1 | 2 | 3, occupied: boolean}[]}, ejectionInfluence?: number | null) {
   const {artistMarket, artistSetup, artworkMarket, internationalMarket, vestibuleVisitors, plazaVisitors} = projection
   const ownVestibule = vestibuleVisitors.filter(item => item.playerId === playerId).map(item => item.vestibuleVisitor)
   const resources = projection.players.find(item => item.id === playerId)
-  const influence = [{value: '0', label: '0'}, ...numberedOptions(resources?.influence ?? 0)]
+  const influence = [{value: '0', label: '0'}, ...numberedOptions(ejectionInfluence ?? resources?.influence ?? 0)]
   const ownedLocations = Object.values(projection.assistantByLocation).filter(item => item?.playerId === playerId)
   const assistants = [
     ...owner.assistants.assistantOfficeIds.map(value => ({value, label: `Офис · ${value}`, source: 'office' as const})),
     ...ownedLocations.flatMap(item => item ? [{value: item.assistantId, label: `Локация · ${item.assistantId}`, source: 'location' as const}] : []),
+    ...(ejectionInfluence !== undefined && owner.ejectedAssistant ? [{value: owner.ejectedAssistant.assistantId,
+      label: `Выдворенный помощник · ${owner.ejectedAssistant.assistantId}`, source: 'ejected' as const}] : []),
   ]
   const openArtists = artistMarket.slots.filter(item => item.isOpen)
   const closedArtists = owner.contract ? [] : artistMarket.slots.filter(item => !item.isOpen)
@@ -65,7 +67,7 @@ export function turnChoices(projection: PlayingProjection, owner: Board, playerI
     const occupied = offers.find(item => item.slot === destination)?.occupied
     if (mode !== 'ACCEPT_ORDER') return [field(prefix + 'order-mode', 'Выбор заказа', [
       {value: 'ACCEPT_ORDER', label: 'Взять открытый заказ'},
-      {value: 'DECLINE', label: 'Отказаться'},
+      ...(ejectionInfluence === undefined || orderReveal ? [{value: 'DECLINE', label: 'Отказаться'}] : []),
       ...(prefix || !orderReveal ? [{value: 'REFRESH', label: 'Обновить открытые заказы'}] : []),
     ])]
     return [...orderFields({}, prefix),
@@ -295,5 +297,31 @@ export function turnChoices(projection: PlayingProjection, owner: Board, playerI
     }}
   }
 
-  return {assistants, actionFields, locationAction, managementAction, managementFields, movementVisitors}
+  function startingReputationFields(values: Values): ChoiceField[] {
+    if (Object.keys(owner.boardReputationTokens).length) return []
+    const selected = boardCells.find(item => item.id === values['reputation-cell'])
+    return [
+      field('reputation-cell', 'Клетка репутации на планшете', boardCells.map(item => ({
+        value: item.id, label: `${item.row} · ${item.side === 'L' ? 'левая' : 'правая'} · ${rewardLabels[item.reward] ?? item.reward}`,
+      }))),
+      ...(ownVestibule.length ? [field('reputation-visitor', 'Вернуть посетителя из вестибюля', visitorOptions(ownVestibule))] : []),
+      ...rewardFields(selected?.reward, values, 'reputation-'),
+    ]
+  }
+
+  function startingReputationRequest(values: Values) {
+    if (Object.keys(owner.boardReputationTokens).length) return {}
+    return {boardCellId: values['reputation-cell'], visitorId: values['reputation-visitor'], choices: choices(values, 'reputation-')}
+  }
+
+  return {assistants, actionFields, locationAction, managementAction, managementFields, movementVisitors, orderFields, orderActions,
+    startingReputationFields, startingReputationRequest}
+}
+
+const rewardLabels: Record<string, string> = {
+  'COINS': 'Монеты', 'INFLUENCE': 'Влияние', 'FAME-C': 'Известность художника',
+  'HIRE-FREE': 'Бесплатный наём помощника',
+  'TICKET-ANY': 'Билет', 'TICKET-DIFF2': 'Два разных билета',
+  'VISITOR-ANY': 'Посетитель', 'VISITOR-BR': 'Инвестор или знаменитость', 'VISITOR-BAG': 'Посетитель из мешочка',
+  'ORDER-ACTION': 'Действие заказа',
 }

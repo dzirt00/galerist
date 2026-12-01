@@ -11,7 +11,8 @@ import {
 } from './validation'
 import type {GameListItem} from '../types/lobby'
 import type {GamePlayer} from '~/GameLobby.vue'
-import {isAvailableMarketColumns, isGameEvents, isGameJournal, isOrderRevealView, isPlayingProjection} from './game-validation'
+import {isAvailableMarketColumns, isEndConditions, isFinalAuctionChoice, isFinalScoringStage, isGameEvents, isGameJournal,
+  isOrderRevealView, isPlayingProjection, isTurnClock, isWinnerIds} from './game-validation'
 
 export interface isGamePlayersResponse {
   players: GamePlayer[],
@@ -114,18 +115,28 @@ export function readGameView(data: unknown, gameId: string | null, viewerId: str
     !isSeatCount(players.length) || !players.some(player => player.id === viewerId && player.kind === 'human') ||
     !players.some(player => player.id === data.creatorId && player.kind === 'human') ||
     (activePlayerId !== null && !players.some(player => player.id === activePlayerId))) return null
-  const {events, journal, turnSubmitted, availableMarketColumns, orderReveal} = data as Record<string, unknown>
+  const {events, journal, turnSubmitted, availableMarketColumns, orderReveal, turnClock, finalAuctionChoice} = data as Record<string, unknown>
   if ((events !== undefined && !isGameEvents(events)) || (journal !== undefined && !isGameJournal(journal)) ||
     (turnSubmitted !== undefined && !isBoolean(turnSubmitted)) ||
     (availableMarketColumns !== undefined && !isAvailableMarketColumns(availableMarketColumns)) ||
-    (orderReveal !== undefined && !isOrderRevealView(orderReveal))) return null
+    (orderReveal !== undefined && !isOrderRevealView(orderReveal)) ||
+    (turnClock !== undefined && !isTurnClock(turnClock)) ||
+    (finalAuctionChoice !== undefined && !isFinalAuctionChoice(finalAuctionChoice))) return null
+  const isParticipant = (id: string) => players.some(player => player.id === id)
+  if ((turnClock && (!isParticipant(turnClock.playerId) || !['regular_play', 'ending_current_round', 'final_round'].includes(phase))) ||
+    (finalAuctionChoice && (!isParticipant(finalAuctionChoice.playerId) || phase !== 'final_scoring' || !finalAuctionChoice.artworks.length))) return null
   const view = {gameId: data.gameId, stateVersion: data.stateVersion, creatorId: data.creatorId, players, goals, activePlayerId,
-    events: events ?? [], journal, turnSubmitted: turnSubmitted === true, availableMarketColumns: availableMarketColumns ?? [], orderReveal}
+    events: events ?? [], journal, turnSubmitted: turnSubmitted === true, availableMarketColumns: availableMarketColumns ?? [], orderReveal,
+    turnClock: turnClock ?? null, finalAuctionChoice: finalAuctionChoice ?? null}
   if (phase !== 'setup') {
     const projection: unknown = data.projection
     const board = isPlayingProjection(projection) ? projection : null
     if (isRecord(projection) && 'playerBoards' in projection && (!board || !board.playerBoards.some(item => item.playerId === viewerId))) return null
-    return {...view, phase, board}
+    const {finalScoringStage, winnerIds} = data.projection as Record<string, unknown>
+    if ((finalScoringStage !== undefined && !isFinalScoringStage(finalScoringStage)) ||
+      (winnerIds !== undefined && (!isWinnerIds(winnerIds) || !winnerIds.length || !winnerIds.every(isParticipant)))) return null
+    return {...view, phase, board, finalScoringStage, winnerIds: winnerIds ?? [],
+      endConditions: isEndConditions(projection) ? projection : null}
   }
   if (!isSetupFields(data.projection)) return null
   const {setupStage, currentStartingLocationPlayerId, availableStartingLocationIds} = data.projection

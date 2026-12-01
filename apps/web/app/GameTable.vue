@@ -2,9 +2,12 @@
 import {computed, ref} from 'vue'
 import {setupComponentCatalog as catalog} from '@galerist/game-engine'
 import TurnDraftPanel from './TurnDraftPanel.vue'
+import TurnConsequences from './TurnConsequences.vue'
+import FinalScoringPanel from './FinalScoringPanel.vue'
+import GameTurnClock from './GameTurnClock.vue'
 import {artistLabel, genres, journalLabel, locationLabel, orderLabel, ticketColors, visitors} from './utils/game-labels'
 import {startingLocationLabels, type GameView, type StartingLocationId} from './utils/lobby-validation'
-import type {PlayingAction} from './types/playing-action'
+import type {ConsequenceAction, PlayingAction} from './types/playing-action'
 
 const props = defineProps<{
   game: Exclude<GameView, {phase: 'setup'}>
@@ -20,9 +23,29 @@ const projection = computed(() => props.game.board)
 const board = computed(() => projection.value?.playerBoards.find(item => item.playerId === props.profileId))
 const resources = computed(() => projection.value?.players.find(item => item.id === props.profileId))
 const activePlayer = computed(() => props.game.players.find(item => item.id === props.game.activePlayerId))
+const clockPlayer = computed(() => props.game.players.find(item => item.id === props.game.turnClock?.playerId))
 const isPlaying = computed(() => ['regular_play', 'ending_current_round', 'final_round'].includes(props.game.phase))
 const canDraft = computed(() => isPlaying.value && props.game.activePlayerId === props.profileId && !props.game.turnSubmitted &&
   !projection.value?.pendingEjectionOpportunity && !projection.value?.pendingStartingReputation)
+const isReputationOwner = computed(() => Boolean(Object.keys(board.value?.reputationTokenArtworkIds ?? {}).length))
+const consequence = computed(() => {
+  if (!isPlaying.value || !props.game.turnSubmitted) return null
+  if (projection.value?.pendingStartingReputation) return isReputationOwner.value ? 'reputation' : null
+  return projection.value?.pendingEjectionOpportunity?.playerId === props.profileId ? 'ejection' : null
+})
+const showAdvance = computed(() => isPlaying.value && props.game.turnSubmitted && activePlayer.value?.id === props.profileId &&
+  !projection.value?.pendingEjectionOpportunity && !projection.value?.pendingStartingReputation)
+const canAdvance = computed(() => showAdvance.value && !props.locked)
+const showScoring = computed(() => props.game.phase === 'final_scoring' || props.game.phase === 'finished')
+const panelHeading = computed(() => showScoring.value || consequence.value ? '' : canDraft.value ? 'Черновик хода' : 'Состояние хода')
+const endConditions = computed(() => {
+  const conditions = props.game.endConditions
+  return conditions ? [
+    {id: 'tickets', label: 'Касса билетов опустела', reached: conditions.ticketOfficeEmptyReached},
+    {id: 'visitors', label: 'Мешок посетителей опустел', reached: conditions.visitorBagEmptyReached},
+    {id: 'superstars', label: 'Два художника стали суперзвёздами', reached: conditions.twoSuperstarsReached},
+  ].map(item => ({...item, status: item.reached ? 'Достигнуто' : 'В ожидании'})) : []
+})
 const phaseLabels = {regular_play: 'Обычная игра', ending_current_round: 'Завершение раунда', final_round: 'Финальный раунд',
   final_scoring: 'Финальный подсчёт', finished: 'Партия завершена'}
 const phaseLabel = computed(() => phaseLabels[props.game.phase])
@@ -34,9 +57,9 @@ const heading = computed(() => {
 })
 const panelStatus = computed(() => {
   if (props.game.orderReveal) return 'Новые заказы открыты. Игрок выбирает карту или отказывается от заказа.'
-  if (projection.value?.pendingEjectionOpportunity) return 'Ожидается действие выдворения.'
   if (projection.value?.pendingStartingReputation) return 'Ожидается разрешение стартовой репутации.'
-  if (props.game.turnSubmitted) return 'Ход сохранён. Ожидается разрешение его последствий.'
+  if (projection.value?.pendingEjectionOpportunity) return 'Ожидается действие выдворения.'
+  if (props.game.turnSubmitted) return 'Ход сохранён. Ожидается передача хода.'
   return isPlaying.value ? 'Ожидаем подтверждения хода активным игроком.' : phaseLabel.value
 })
 const labelByPlayer = computed(() => new Map(props.game.players.map(item => [item.id, item.name])))
@@ -103,6 +126,14 @@ function chooseOnBoard(id: StartingLocationId) {
 function confirm(command: PlayingAction, version: number) {
   if (canDraft.value && !props.locked) emit('confirmTurn', command, version)
 }
+
+function confirmConsequence(command: ConsequenceAction) {
+  if (!props.locked) emit('confirmTurn', command, props.game.stateVersion)
+}
+
+function advanceTurn() {
+  if (canAdvance.value) confirmConsequence({type: 'advanceTurn'})
+}
 </script>
 
 <template>
@@ -117,6 +148,7 @@ function confirm(command: PlayingAction, version: number) {
     <div class="game-status">
       <h2>{{ heading }}</h2>
       <span>{{ phaseLabel }} · Раунд {{ projection.round }}</span>
+      <GameTurnClock v-if="game.turnClock && clockPlayer" :deadline-at="game.turnClock.deadlineAt" :player-name="clockPlayer.name" />
       <span v-if="resources" class="resources">
         {{ resources.coins }} монет · {{ resources.influence }} влияния
         <span v-for="(label, color) in ticketColors" :key="color" class="ticket" :data-color="color" :title="label">{{ resources.ticketsByColor[color] }}</span>
@@ -209,7 +241,7 @@ function confirm(command: PlayingAction, version: number) {
           </article>
         </section>
         <div v-show="!showJournal">
-          <h3>{{ canDraft ? 'Черновик хода' : 'Состояние хода' }}</h3>
+          <h3 v-if="panelHeading">{{ panelHeading }}</h3>
           <TurnDraftPanel
             v-if="canDraft && board"
             :key="game.stateVersion"
@@ -222,7 +254,32 @@ function confirm(command: PlayingAction, version: number) {
             :locked="locked"
             @confirm="confirm"
           />
+          <TurnConsequences
+            v-else-if="consequence && board"
+            :key="game.stateVersion"
+            :mode="consequence"
+            :projection="projection"
+            :board="board"
+            :market-columns="game.availableMarketColumns"
+            :order-reveal="game.orderReveal"
+            :locked="locked"
+            @confirm="confirmConsequence"
+          />
+          <FinalScoringPanel
+            v-else-if="showScoring"
+            :key="game.stateVersion"
+            :game="game"
+            :profile-id="profileId"
+            :locked="locked"
+            @confirm="confirmConsequence"
+          />
+          <button v-else-if="showAdvance" type="button" :disabled="!canAdvance" @click="advanceTurn">Передать ход</button>
           <p v-else role="status">{{ panelStatus }}</p>
+          <details v-if="endConditions.length">
+            <summary>Условия окончания партии</summary>
+            <p>При выполнении двух условий игроки доигрывают текущий раунд и проводят финальный.</p>
+            <ul><li v-for="condition in endConditions" :key="condition.id">{{ condition.label }} · {{ condition.status }}</li></ul>
+          </details>
         </div>
       </aside>
     </div>

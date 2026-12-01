@@ -1,4 +1,5 @@
-import {isConfirmedTurnCommand, isFinishOrderReveal, isRevealOrders} from './turn-validation.ts'
+import {isConfirmedTurnCommand, isConsequenceAction, isFinishEjectionOrderReveal, isFinishOrderReveal,
+  isRevealEjectionOrders, isRevealOrders} from './turn-validation.ts'
 import {isArrayOf, isBoolean, isIntegerInRange, isNonEmptyString, isObject, isOneOf, isRecord, isUUID, type Validator} from './validation.ts'
 
 const startingLocationIds = [
@@ -17,11 +18,16 @@ const isChooseBotStartingLocation = isObject({type: isOneOf(['chooseBotStartingL
 type Turn = typeof isConfirmedTurnCommand extends Validator<infer T> ? T : never
 type OrderReveal = typeof isRevealOrders extends Validator<infer T> ? T : never
 type FinishOrderReveal = typeof isFinishOrderReveal extends Validator<infer T> ? T : never
+type ConsequenceAction = typeof isConsequenceAction extends Validator<infer T> ? T : never
+type EjectionOrderReveal = typeof isRevealEjectionOrders extends Validator<infer T> ? T : never
+type FinishEjectionOrderReveal = typeof isFinishEjectionOrderReveal extends Validator<infer T> ? T : never
 type Action = {type: 'startGame'} | {type: 'chooseBotStartingLocation'} |
-  {type: 'chooseStartingLocation', locationId: typeof startingLocationIds[number]} | Turn | OrderReveal | FinishOrderReveal
+  {type: 'chooseStartingLocation', locationId: typeof startingLocationIds[number]} | Turn | OrderReveal | FinishOrderReveal |
+  ConsequenceAction | EjectionOrderReveal | FinishEjectionOrderReveal
 const isAction = (value: unknown): value is Action =>
   isChooseStartingLocation(value) || isChooseBotStartingLocation(value) || isStartGame(value) || isConfirmedTurnCommand(value) ||
-  isRevealOrders(value) || isFinishOrderReveal(value)
+  isRevealOrders(value) || isFinishOrderReveal(value) || isConsequenceAction(value) ||
+  isRevealEjectionOrders(value) || isFinishEjectionOrderReveal(value)
 
 export const isSubmitActionRequest = isObject({
   gameId: isUUID,
@@ -36,10 +42,14 @@ const isGameSnapshotShape = isObject({
   stateVersion: isIntegerInRange(0, 2_147_483_647),
   creatorId: isUUID,
 })
-type Snapshot = {snapshot: Record<string, unknown>, stateVersion: number, creatorId: string, turnSubmitted?: boolean, orderReveal?: OrderReveal}
+const isTurnClock = isObject({playerId: isUUID, deadlineAt: isIntegerInRange(1, Number.MAX_SAFE_INTEGER)})
+export type TurnClock = typeof isTurnClock extends Validator<infer T> ? T : never
+type Snapshot = {snapshot: Record<string, unknown>, stateVersion: number, creatorId: string, turnSubmitted?: boolean,
+  orderReveal?: OrderReveal | EjectionOrderReveal, turnClock?: TurnClock | null}
 export const isGameSnapshot = (value: unknown): value is Snapshot =>
   isRecord(value) && (value.turnSubmitted === undefined || isBoolean(value.turnSubmitted)) &&
-  (value.orderReveal === undefined || isRevealOrders(value.orderReveal)) &&
+  (value.orderReveal === undefined || isRevealOrders(value.orderReveal) || isRevealEjectionOrders(value.orderReveal)) &&
+  (value.turnClock === undefined || value.turnClock === null || isTurnClock(value.turnClock)) &&
   isGameSnapshotShape(value)
 
 // These JSON events are written only by trusted server transitions.

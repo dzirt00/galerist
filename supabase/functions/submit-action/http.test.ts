@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict'
-import {createGame, receiveOrder, restoreGameState, setupComponentCatalog} from '@galerist/game-engine'
+import {advanceTurn, createGame, receiveOrder, restoreGameState, setupComponentCatalog, triggerGameEnd} from '@galerist/game-engine'
+
+type TestBoard = {playerId: string, thirdPartitionReputationTokenId: string | null, assistants: {
+  office: number, assistantOfficeIds: string[]
+}}
 
 const gameId = '33333333-3333-4333-8333-333333333333'
 const owner = '11111111-1111-4111-8111-111111111111'
@@ -8,7 +12,7 @@ const outsider = '44444444-4444-4444-8444-444444444444'
 const environment = {SUPABASE_URL: 'https://supabase.test', SUPABASE_ANON_KEY: 'test-anon',
   SUPABASE_SERVICE_ROLE_KEY: 'test-service'}
 
-Deno.test('submit-action applies setup, ordinary turns and the confirmed order reveal with safe replays', async () => {
+Deno.test('submit-action confirms setup, turns, consequences, order reveals and final scoring', async () => {
   const {state: setup} = createGame({gameId, config: {seed: 123, playerCount: 2}, players: [
     {id: owner, kind: 'human', name: 'анна'}, {id: member, kind: 'human', name: 'борис'},
   ]})
@@ -45,8 +49,11 @@ Deno.test('submit-action applies setup, ordinary turns and the confirmed order r
       if (!body.p_snapshot) return Response.json({outcome: 'ready', snapshot, stateVersion, creatorId: owner, turnSubmitted, orderReveal})
       snapshot = body.p_snapshot
       stateVersion++
-      turnSubmitted = ['perform_turn', 'finishOrderReveal'].includes(body.p_actions[0].type)
-      orderReveal = body.p_actions[0].type === 'revealOrders' ? body.p_actions[0] : undefined
+      const actionType = body.p_actions[0].type
+      turnSubmitted = ['perform_turn', 'finishOrderReveal', 'resolveStartingReputation', 'declineEjectionOpportunity',
+        'applyEjectionLocationAction', 'applyEjectionOrderReward', 'applyEjectionVisitorMovement',
+        'revealEjectionOrders', 'finishEjectionOrderReveal'].includes(actionType)
+      orderReveal = ['revealOrders', 'revealEjectionOrders'].includes(actionType) ? body.p_actions[0] : undefined
       const result = {outcome: 'saved', snapshot, stateVersion, creatorId: owner, events: body.p_events, turnSubmitted, orderReveal}
       journal.set(body.p_client_turn_id, result)
       return Response.json(result)
@@ -294,6 +301,106 @@ Deno.test('submit-action applies setup, ordinary turns and the confirmed order r
     const nestedEvents = nestedResult.events.map((event: {type: string}) => event.type)
     assert.ok(nestedEvents.indexOf('AssistantsHired') < nestedEvents.indexOf('ManagementActionStarted'))
     assert.ok(nestedEvents.indexOf('ManagementActionStarted') < nestedEvents.indexOf('OrderMarketRefreshed'))
+
+    snapshot = {...state, playerBoards: state.playerBoards.map((board: TestBoard) => ({
+      ...board, galleristPosition: board.playerId === other ? 'LOC-SALES_OFFICE' : 'HOME',
+    }))}
+    turnSubmitted = false
+    orderReveal = undefined
+    const advance = {type: 'advanceTurn'}
+    assert.equal((await handler(request(active, stateVersion, advance))).status, 409)
+    const ejects = await handler(request(active, stateVersion, {
+      type: 'perform_turn', playerId: active, movement: {category: 'movement', locationId: 'LOC-SALES_OFFICE'},
+      locationAction: {category: 'location_action', receiveOrder: {orderActions: [
+        {typeAction: 'ACCEPT_ORDER', orderId: state.orderMarket.visibleOrders[1], orderSlot: 1},
+      ]}},
+    }))
+    const ejected = await ejects.json()
+    assert.equal(ejects.status, 200, ejected.error)
+    assert.equal(ejected.projection.pendingEjectionOpportunity.playerId, other)
+    assert.equal((await handler(request(active, stateVersion, advance))).status, 409)
+    assert.equal((await handler(request(active, stateVersion, {type: 'declineEjectionOpportunity'}))).status, 403)
+
+    const beforeReputation = restoreGameState(snapshot)
+    snapshot = {...beforeReputation, playerBoards: beforeReputation.playerBoards.map((board: TestBoard) => board.playerId === active
+      ? {...board, thirdPartitionReputationTokenId: null,
+        reputationTokenArtworkIds: {[board.thirdPartitionReputationTokenId!]: 'fixture-artwork'}}
+      : board)}
+    assert.equal((await handler(request(other, stateVersion, {type: 'declineEjectionOpportunity'}))).status, 409)
+    const visitorId = beforeReputation.vestibuleVisitors.find((visitor: {playerId: string}) => visitor.playerId === active)?.vestibuleVisitor.id
+    const reputation = {type: 'resolveStartingReputation', request: {boardCellId: 'BOARD-REP-R2-L', visitorId}}
+    assert.equal((await handler(request(other, stateVersion, reputation))).status, 409)
+    const resolved = await handler(request(active, stateVersion, reputation))
+    const resolvedView = await resolved.json()
+    assert.equal(resolved.status, 200, resolvedView.error)
+    assert.equal(resolvedView.projection.pendingStartingReputation, false)
+    assert.equal(resolvedView.turnSubmitted, true)
+    assert.equal(resolvedView.projection.pendingEjectionOpportunity.playerId, other)
+
+    const revealEjected = await handler(request(other, stateVersion, {
+      type: 'revealEjectionOrders', action: {type: 'applyEjectionLocationAction',
+        command: {category: 'location_action', receiveOrder: {orderActions: [{typeAction: 'REFRESH'}, {typeAction: 'DECLINE'}]}}},
+    }))
+    const revealedEjection = await revealEjected.json()
+    assert.equal(revealEjected.status, 200, revealedEjection.error)
+    assert.equal(revealedEjection.orderReveal.ejection, true)
+    assert.equal(revealedEjection.turnSubmitted, true)
+    assert.deepEqual(revealedEjection.events, [])
+    const newOrder = revealedEjection.projection.orderMarket.visibleOrders[1]
+    const chooseEjected = {type: 'finishEjectionOrderReveal', orderAction: {typeAction: 'ACCEPT_ORDER', orderId: newOrder, orderSlot: 1}}
+    assert.equal((await handler(request(active, stateVersion, chooseEjected))).status, 403)
+    const acceptedEjection = await handler(request(other, stateVersion, chooseEjected))
+    const acceptedEjectionView = await acceptedEjection.json()
+    assert.equal(acceptedEjection.status, 200, acceptedEjectionView.error)
+    assert.equal(acceptedEjectionView.projection.pendingEjectionOpportunity, null)
+    const ejectedBoard = acceptedEjectionView.projection.playerBoards.find((board: {playerId: string}) => board.playerId === other)
+    assert.equal(ejectedBoard.galleristPosition, 'HOME')
+    assert.equal(ejectedBoard.boardOrders[1].orderId, newOrder)
+    assert.equal((await handler(request(other, stateVersion, advance))).status, 403)
+    const advanced = await (await handler(request(active, stateVersion, advance))).json()
+    assert.equal(advanced.projection.activePlayerId, other)
+    assert.equal(advanced.turnSubmitted, false)
+
+    let ending = triggerGameEnd({...state, ticketOfficeEmptyReached: true, visitorBagEmptyReached: true}).state
+    while (ending.phase === 'ending_current_round') ending = advanceTurn(ending).state
+    const firstPlayer = 'firstPlayerId' in ending ? ending.firstPlayerId : ''
+    const firstIndex = ending.players.findIndex((player: {id: string}) => player.id === firstPlayer)
+    const lastInRound = ending.players[(firstIndex + ending.players.length - 1) % ending.players.length]!
+    const bidder = other
+    const bidCell = setupComponentCatalog.marketBidCells.find((cell: {id: string}) => cell.id === 'MARKET-BID-C1-B1')!
+    snapshot = {...ending, activePlayerId: lastInRound.id,
+      internationalMarket: {...ending.internationalMarket, marketAssistants: [{playerId: bidder, cellId: bidCell.id, bid: bidCell.bid, assistantId: 'ASSISTANT-1'}]},
+      playerBoards: ending.playerBoards.map((board: TestBoard) => board.playerId === bidder ? {...board, assistants: {
+        ...board.assistants, office: board.assistants.office - 1,
+        assistantOfficeIds: board.assistants.assistantOfficeIds.filter(id => id !== 'ASSISTANT-1'),
+      }} : board)}
+    turnSubmitted = true
+    const afterFinalTurn = await (await handler(request(lastInRound.id, stateVersion, advance))).json()
+    assert.equal(afterFinalTurn.projection.finalScoringStage, 'market_leadership')
+    const score = {type: 'advanceFinalScoring'}
+    const stage = async (viewer: string, action: unknown = score) => {
+      const reply = await handler(request(viewer, stateVersion, action))
+      const view = await reply.json()
+      assert.equal(reply.status, 200, view.error)
+      return view
+    }
+    for (const expected of ['reputation', 'exhibition', 'auction']) {
+      assert.equal((await stage(owner)).projection.finalScoringStage, expected)
+    }
+    const auctionStatus = await handler(request(bidder, stateVersion, score))
+    assert.equal(auctionStatus.status, 409)
+    const auction = (await auctionStatus.json()).game.finalAuctionChoice
+    assert.equal(auction.playerId, bidder)
+    const auctionAction = {type: 'advanceFinalScoring', choice: {playerId: bidder, artworkId: auction.artworks[0].id, goalType: 'curator'}}
+    assert.equal((await handler(request(active, stateVersion, auctionAction))).status, 403)
+    assert.equal((await stage(bidder, auctionAction)).projection.finalScoringStage, 'curator')
+    for (const expected of ['dealer', 'influence', 'complete']) {
+      assert.equal((await stage(member)).projection.finalScoringStage, expected)
+    }
+    const finished = await stage(owner)
+    assert.equal(finished.projection.phase, 'finished')
+    assert.ok(finished.projection.winnerIds.length)
+    assert.equal((await handler(request(owner, stateVersion, score))).status, 409)
 
     const bot = '77777777-7777-4777-8777-777777777777'
     const mixedPlayers = [

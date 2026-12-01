@@ -70,6 +70,116 @@ function mountSession(viewer = owner) {
   return mount(GameSession, {props: {profileId: viewer, initialGame: view!}})
 }
 
+it('показывает стартовую репутацию её владельцу, затем передаёт управление выдворенному игроку', async () => {
+  const pending = {
+    pendingStartingReputation: true,
+    pendingEjectionOpportunity: {playerId: member, locationId: 'LOC-SALES_OFFICE'},
+  }
+  const liveView = (viewer: string, version: number, reputation: boolean, ejection: boolean) => {
+    const data = response(viewer, true)
+    return {...data, stateVersion: version,
+      turnClock: {playerId: reputation || !ejection ? owner : member, deadlineAt: Date.now() + 180_000},
+      projection: {...data.projection, ...pending, pendingStartingReputation: reputation,
+        pendingEjectionOpportunity: ejection ? pending.pendingEjectionOpportunity : null,
+        playerBoards: data.projection.playerBoards.map(board => ({...board,
+          reputationTokenArtworkIds: reputation && board.playerId === owner ? {'REP-001': 'artwork'} : null,
+        })),
+      }}
+  }
+  let viewer = owner
+  let version = 4
+  let reputation = true
+  let ejection = true
+  transport.invoke.mockImplementation(async (endpoint: string, options: {body?: {actions: {type: string}[]}}) => {
+    if (endpoint === 'submit-action') {
+      const action = options.body?.actions[0]?.type
+      if (action === 'resolveStartingReputation') reputation = false
+      if (action === 'declineEjectionOpportunity') ejection = false
+      version++
+    }
+    return {data: liveView(viewer, version, reputation, ejection), error: null}
+  })
+  const host = mount(GameSession, {props: {profileId: owner, initialGame: readGameView(liveView(owner, 4, true, true), gameId, owner)!}})
+  await flushPromises()
+  const hostBroadcast = transport.broadcast
+  viewer = member
+  const guest = mount(GameSession, {props: {profileId: member, initialGame: readGameView(liveView(member, 4, true, true), gameId, member)!}})
+  await flushPromises()
+  const guestBroadcast = transport.broadcast
+  expect(guest.find('form').exists()).toBe(false)
+  expect(host.get('[aria-label="Таймер хода"]').text()).toContain('Анна')
+  viewer = owner
+  await host.get('select#reputation-cell').setValue('BOARD-REP-R2-L')
+  await host.get('form[aria-label="Стартовая репутация"]').trigger('submit')
+  await flushPromises()
+  expect(transport.invoke).toHaveBeenCalledWith('submit-action', {body: expect.objectContaining({stateVersion: 4, actions: [
+    {type: 'resolveStartingReputation', request: expect.objectContaining({boardCellId: 'BOARD-REP-R2-L'})},
+  ]})})
+  expect(host.find('form').exists()).toBe(false)
+  expect(host.get('[aria-label="Таймер хода"]').text()).toContain('Борис')
+  viewer = member
+  guestBroadcast({payload: {stateVersion: 5}})
+  await flushPromises()
+  await guest.findAll('button').find(button => button.text() === 'Пропустить действие выдворения')!.trigger('click')
+  await flushPromises()
+  expect(transport.invoke).toHaveBeenCalledWith('submit-action', {body: expect.objectContaining({stateVersion: 5,
+    actions: [{type: 'declineEjectionOpportunity'}],
+  })})
+  viewer = owner
+  hostBroadcast({payload: {stateVersion: 6}})
+  await flushPromises()
+  expect(guest.findAll('button').some(button => button.text() === 'Передать ход')).toBe(false)
+  await host.findAll('button').find(button => button.text() === 'Передать ход')!.trigger('click')
+  await flushPromises()
+  expect(transport.invoke).toHaveBeenCalledWith('submit-action', {body: expect.objectContaining({stateVersion: 6,
+    actions: [{type: 'advanceTurn'}],
+  })})
+})
+
+it('запрашивает выбор аукциона только у нужного игрока и показывает всех победителей без команд', async () => {
+  const data = response(member)
+  const auction = {...data, finalAuctionChoice: {playerId: member, artworks: [{id: 'masterpiece', genre: 'P'}]},
+    projection: {...data.projection, phase: 'final_scoring', activePlayerId: null, finalScoringStage: 'auction'}}
+  const finish = {...data,
+    projection: {...auction.projection, phase: 'finished', finalScoringStage: 'complete', winnerIds: [owner, member]},
+  }
+  transport.invoke.mockResolvedValue({data: auction, error: null})
+  const observerData = {...auction, projection: {...auction.projection, privateGoals: response(owner).projection.privateGoals}}
+  const observer = mount(GameSession, {props: {profileId: owner, initialGame: readGameView(observerData, gameId, owner)!}})
+  expect(observer.text()).toContain('Работу выбирает Борис')
+  expect(observer.find('form').exists()).toBe(false)
+  const participant = mount(GameSession, {props: {profileId: member, initialGame: readGameView(auction, gameId, member)!}})
+  await flushPromises()
+  await participant.get('#auction-artwork').setValue('masterpiece')
+  await participant.get('#auction-goal').setValue('dealer')
+  await participant.get('form').trigger('submit')
+  expect(transport.invoke).toHaveBeenCalledWith('submit-action', {body: expect.objectContaining({actions: [
+    {type: 'advanceFinalScoring', choice: {playerId: member, artworkId: 'masterpiece', goalType: 'dealer'}},
+  ]})})
+  const results = mount(GameSession, {props: {profileId: member, initialGame: readGameView(finish, gameId, member)!}})
+  expect(results.get('[aria-label="Итоги партии"]').text()).toContain('Победители разделили первое место')
+  expect(results.get('[aria-label="Итоги партии"]').findAll('li').map(item => item.text())).toEqual([
+    'Победитель · Анна · 6 монет', 'Победитель · Борис · 6 монет',
+  ])
+  expect(results.find('form').exists()).toBe(false)
+})
+
+it.each([
+  ['ending_current_round', 'Завершение раунда'],
+  ['final_round', 'Финальный раунд'],
+])('сохраняет доступ к ходу в фазе %s и показывает подтверждённые условия конца', (phase, label) => {
+  const initial = response(owner)
+  const data = {...initial, projection: {...initial.projection, phase, round: 2,
+    ticketOfficeEmptyReached: true, visitorBagEmptyReached: true, twoSuperstarsReached: false,
+  }}
+  transport.invoke.mockResolvedValue({data, error: null})
+  const player = mount(GameSession, {props: {profileId: owner, initialGame: readGameView(data, gameId, owner)!}})
+  expect(player.text()).toContain(`${label} · Раунд 2`)
+  expect(player.text()).toContain('Касса билетов опустела · Достигнуто')
+  expect(player.text()).toContain('Два художника стали суперзвёздами · В ожидании')
+  expect(player.find('form.turn-draft').exists()).toBe(true)
+})
+
 it('показывает личный планшет, оставляет черновик локальным и синхронизирует подтверждённый журнал', async () => {
   let viewer = owner
   let confirmed = false

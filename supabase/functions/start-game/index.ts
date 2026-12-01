@@ -28,7 +28,7 @@ async function loadGame(admin: SupabaseClient, gameId: string | null, viewerId: 
   if (gameId !== null && state.id !== gameId) return jsonError(500, readFailure)
   const {journal, turnSubmitted} = data as Record<string, unknown>
   if (journal !== undefined && !isGameJournal(journal)) return jsonError(500, readFailure)
-  return gameResponse(gameView(state, data.stateVersion, data.creatorId, viewerId, [], turnSubmitted === true, journal, data.orderReveal))
+  return gameResponse(gameView(state, data.stateVersion, data.creatorId, viewerId, [], turnSubmitted === true, journal, data.orderReveal, data.turnClock))
 }
 
 const start = withAuthenticatedRequest('POST', failure, async (request, {user, createAdminClient}) => {

@@ -303,3 +303,17 @@ deno test --frozen --allow-env --config supabase/functions/start-game/deno.json 
 deno test --frozen --allow-env --config supabase/functions/submit-action/deno.json supabase/functions/submit-action/http.test.ts
 deno bundle --config supabase/functions/submit-action/deno.json supabase/functions/submit-action/index.ts -o supabase/deploy/.bundles/submit-action.js
 ```
+
+### Облачная публикация этапа 4 — 2026-12-01
+
+Миграция `20261201000400_turn_consequences.sql` применена одной транзакцией
+через `supabase db query --linked` в проекте `galerist` (`mrbrfnxpepogfhmwvdbx`).
+Как и при предыдущей прямой публикации SQL, запись в историю миграций CLI
+не добавлялась. Контрольный запрос подтвердил поля таймера, сохранение
+таймера версии для повтора и ограничение RPC команды до `service_role`.
+
+`start-game` и `submit-action` опубликованы в версии 4 и имеют статус
+`ACTIVE`. Проверка токена по-прежнему выполняется в обработчиках через
+Supabase Auth. Обе функции вернули 204 на OPTIONS и 401 при отсутствующем
+или недействительном токене. Игровые переходы проверены локальными тестами
+движка, HTTP-обработчиков, PostgreSQL и веб-компонентов.

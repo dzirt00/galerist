@@ -50,6 +50,24 @@ export function determineAuctionOrder(state: GameState): readonly PlayerId[] {
     .map(item => item.id)
 }
 
+/** Следующий обязательный выбор на текущем этапе аукциона. */
+export function getFinalAuctionChoice(state: GameState) {
+  if (state.phase !== 'final_scoring' || state.finalScoringStage !== 'auction') return null
+  return pendingAuctionChoice(state, eligibleAuctionPlayers(state))
+}
+
+function eligibleAuctionPlayers(state: FinalScoringGameState) {
+  return determineAuctionOrder(state).slice(0, state.masterpieceAuction.artworks.length)
+}
+
+function pendingAuctionChoice(state: FinalScoringGameState, order: readonly PlayerId[]) {
+  const playerId = order[state.auctionAwards.length]
+  if (playerId === undefined) return null
+  const artworks = state.masterpieceAuction.artworks.filter(artwork =>
+    !state.auctionAwards.some(award => award.artworkId === artwork.id))
+  return { playerId, artworks }
+}
+
 /**
  * Находит максимальную выплату карты целей по доступным жанрам работ (SCORE-005).
  * Работы расходуются между целями без повторного использования.
@@ -196,13 +214,14 @@ export function advanceFinalScoring(state: GameState, choice?: Readonly<AuctionA
     }
     case 'auction': {
       // Работ меньше, чем игроков: право выбора получают только первые участники очереди.
-      const order = determineAuctionOrder(state).slice(0, state.masterpieceAuction.artworks.length)
+      const order = eligibleAuctionPlayers(state)
       // Каждая сохранённая выдача соответствует одному уже сделанному выбору.
-      const playerId = order[state.auctionAwards.length]
-      if (playerId !== undefined) {
+      const expected = pendingAuctionChoice(state, order)
+      if (expected) {
+        const { playerId } = expected
         if (!choice || choice.playerId !== playerId || (choice.goalType !== 'curator' && choice.goalType !== 'dealer')) throw new Error('Expected next auction player and goal choice')
-        const artwork = state.masterpieceAuction.artworks.find(item => item.id === choice.artworkId)
-        if (!artwork || state.auctionAwards.some(item => item.artworkId === artwork.id)) throw new Error('Auction artwork unavailable')
+        const artwork = expected.artworks.find(item => item.id === choice.artworkId)
+        if (!artwork) throw new Error('Auction artwork unavailable')
         const artists = state.artistMarket.slots.filter(item => item.isOpen && item.genre === artwork.genre && item.fame !== null)
         const highestFame = Math.max(-1, ...artists.map(item => item.fame!))
         const prices = artists.filter(item => item.fame === highestFame).map(item => calculateArtworkSaleValue(item.artistId, item.fame!))

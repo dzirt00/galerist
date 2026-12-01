@@ -14,7 +14,7 @@ const isArtwork = isObject({artworkId: isId, artistId: isId, saleValue: isCount,
 const isOrder = isObject({orderId: nullable(isId), orderStatus: nullable(isOneOf(['unfulfilled', 'completed'])), assistant: nullable(isId)})
 const isAssistant = isObject({assistantId: isId, playerId: isUUID})
 const isOpenArtwork = nullable(isObject({artwork: isObject({id: isId}), visitors: isArrayOf(isVisitor)}))
-const isBoard = isObject({
+const isBoardShape = isObject({
   playerId: isUUID,
   galleristPosition: isId,
   gallery: isObject({artworkSlots: isArrayOf(nullable(isArtwork)), visitors: isArrayOf(isVisitor)}),
@@ -25,6 +25,14 @@ const isBoard = isObject({
   boardOrders: isObject({1: isOrder, 2: isOrder, 3: isOrder}),
   orderRewardSides: isRecord,
 })
+type Board = (typeof isBoardShape extends Validator<infer T> ? T : never) & {
+  reputationTokenArtworkIds?: Record<string, unknown> | null
+  ejectedAssistant?: {assistantId: string} | null
+}
+const isEjectedAssistant = nullable(isObject({assistantId: isId}))
+const isBoard = (value: unknown): value is Board => isRecord(value) && isBoardShape(value) &&
+  (value.reputationTokenArtworkIds === undefined || nullable(isRecord)(value.reputationTokenArtworkIds)) &&
+  (value.ejectedAssistant === undefined || isEjectedAssistant(value.ejectedAssistant))
 
 const isArtist = isObject({artistId: isId, genre: isGenre, category: isOneOf(['red', 'blue']),
   isOpen: isBoolean, fame: nullable(isCount), promotionLevel: isIntegerInRange(0, 5)})
@@ -59,18 +67,26 @@ export const isPlayingProjection = isObject({
   visitorBag: isObject({visitorCount: isCount}),
   vestibuleVisitors: isArrayOf(isObject({playerId: isUUID, vestibuleVisitor: isVisitor})),
   availableArtworkSales: isArrayOf(isObject({orderId: isId, artworkId: isId})),
-  pendingEjectionOpportunity: nullable(isObject({playerId: isUUID})),
+  pendingEjectionOpportunity: nullable(isObject({playerId: isUUID,
+    locationId: isOneOf(['LOC-ARTISTS_COLONY', 'LOC-MEDIA_CENTER', 'LOC-SALES_OFFICE', 'LOC-INTERNATIONAL_MARKET'])})),
   pendingStartingReputation: isBoolean,
 })
 
 export type PlayingProjection = typeof isPlayingProjection extends Validator<infer T> ? T : never
 
 export const isAvailableMarketColumns = isArrayOf(isColumn)
+export const isTurnClock = nullable(isObject({playerId: isUUID, deadlineAt: isIntegerInRange(1, Number.MAX_SAFE_INTEGER)}))
+export const isFinalAuctionChoice = nullable(isObject({playerId: isUUID, artworks: isArrayOf(isObject({id: isId, genre: isGenre}))}))
+export const isFinalScoringStage = isOneOf(['market_leadership', 'reputation', 'exhibition', 'auction', 'curator', 'dealer', 'influence', 'complete'])
+export const isWinnerIds = isArrayOf(isUUID)
+export const isEndConditions = isObject({ticketOfficeEmptyReached: isBoolean, visitorBagEmptyReached: isBoolean, twoSuperstarsReached: isBoolean})
 export const isGameEvents = isArrayOf(isObject({type: isId}))
 export const isGameJournal = isArrayOf(isObject({stateVersion: isCount, events: isGameEvents}))
 const isRevealInfo = isObject({allowsManagement: isBoolean})
 const isRevealSlots = isArrayOf(isObject({slot: isOneOf([1, 2, 3]), occupied: isBoolean}))
 export const isOrderRevealView = (value: unknown): value is {
   allowsManagement: boolean
+  ejection?: boolean
   slots?: {slot: 1 | 2 | 3, occupied: boolean}[]
-} => isRecord(value) && (value.slots === undefined || isRevealSlots(value.slots)) && isRevealInfo(value)
+} => isRecord(value) && (value.ejection === undefined || isBoolean(value.ejection)) &&
+  (value.slots === undefined || isRevealSlots(value.slots)) && isRevealInfo(value)

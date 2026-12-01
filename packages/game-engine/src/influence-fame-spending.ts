@@ -7,6 +7,13 @@ const FAME_CHECKPOINTS: readonly number[] = Object.freeze([
 const FAME_CHECKPOINTS_SET = new Set(FAME_CHECKPOINTS)
 const INVALID_INFLUENCE_SPEND_MESSAGE = 'Invalid influence spend'
 
+/** Остаток влияния после оплаты действия локации при выдворении. */
+export function getEjectionLocationActionTargetInfluence(influence: number): number | null {
+  if (!Number.isSafeInteger(influence) || influence < 1 || influence > MAX_INFLUENCE) return null
+  // Даже на отметке известности оплата переводит фишку на предыдущую отметку.
+  return Math.floor((influence - 1) / 5) * 5
+}
+
 /** Считает дополнительную известность за пройденные отметки по INFLUENCE-003. */
 export function calculateAdditionalFameFromInfluenceSpend(
   currentInfluence: number,

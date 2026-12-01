@@ -5,7 +5,7 @@ const isColor = isOneOf(['W', 'B', 'R'])
 const isInfluence = isIntegerInRange(0, 35)
 const isSlot = isOneOf([1, 2, 3])
 const isNullableId = (value: unknown): value is string | null => value === null || isNonEmptyString(value)
-const isAssistantSource = isOneOf(['office', 'location'])
+const isAssistantSource = isOneOf(['office', 'location', 'ejected'])
 
 function fields(required: Record<string, Validator<unknown>>, optional: Record<string, Validator<unknown>> = {}) {
   const valid = isObject(required)
@@ -48,9 +48,14 @@ const isLocationAction = oneOfFields('location_action', {
   placeAuctionBid: fields(market, {choices: isChoices, targetInfluence: isInfluence}),
 })
 
+const isVisitorStep = isObject({visitorId: isNonEmptyString, destination: isOneOf(['gallery', 'vestibule', 'plaza'])})
+const isVisitorSteps = isArrayOf(isVisitorStep)
+const isOrderReward = fields({orderSlot: isSlot, assistantId: isNonEmptyString}, {choices: isChoices, assistantSource: isAssistantSource})
+const isEjectionOrderReward = isObject({type: isOneOf(['applyEjectionOrderReward']), command: isOrderReward})
+const isEjectionLocationAction = isObject({type: isOneOf(['applyEjectionLocationAction']), command: isLocationAction})
 const isManagementAction = oneOfFields('management_action', {
-  visitorMovementSteps: isArrayOf(fields({visitorId: isNonEmptyString, destination: isOneOf(['gallery', 'vestibule', 'plaza'])})),
-  orderCardReward: fields({orderSlot: isSlot, assistantId: isNonEmptyString}, {choices: isChoices, assistantSource: isAssistantSource}),
+  visitorMovementSteps: isVisitorSteps,
+  orderCardReward: isOrderReward,
 })
 const isTimedManagement = fields({timing: isOneOf(['before_location', 'after_location']), command: isManagementAction})
 
@@ -83,3 +88,31 @@ const isFinishOrderShape = fields(finishFields, {management: isTimedManagement})
 export const isFinishOrderReveal = (value: unknown): value is {
   type: 'finishOrderReveal', orderAction: Record<string, unknown>, management?: Turn['management'],
 } => isFinishOrderShape(value) && isObject(finishFields)(value)
+
+const isStartingReputationRequest = fields({}, {boardCellId: isNonEmptyString, visitorId: isNonEmptyString, choices: isChoices})
+const isAuctionAward = isObject({playerId: isUUID, artworkId: isNonEmptyString, goalType: isOneOf(['curator', 'dealer'])})
+const isScoring = isObject({type: isOneOf(['advanceFinalScoring'])})
+const isScoringShape = fields({type: isOneOf(['advanceFinalScoring'])}, {choice: isAuctionAward})
+const isAdvanceFinalScoring = (value: unknown): value is {type: 'advanceFinalScoring', choice?: {
+  playerId: string, artworkId: string, goalType: 'curator' | 'dealer'
+}} => isScoringShape(value) && isScoring(value)
+
+const consequenceValidators = [
+  isObject({type: isOneOf(['resolveStartingReputation']), request: isStartingReputationRequest}),
+  isObject({type: isOneOf(['declineEjectionOpportunity'])}),
+  isObject({type: isOneOf(['applyEjectionVisitorMovement']), steps: isVisitorSteps}),
+  isEjectionOrderReward,
+  isEjectionLocationAction,
+  isObject({type: isOneOf(['advanceTurn'])}),
+  isAdvanceFinalScoring,
+] as const
+type ConsequenceAction = ValueOfValidator<typeof consequenceValidators[number]>
+type ValueOfValidator<T> = T extends Validator<infer Shape> ? Shape : never
+export const isConsequenceAction = (value: unknown): value is ConsequenceAction =>
+  consequenceValidators.some(validate => validate(value))
+
+type EjectionOrderAction = ValueOfValidator<typeof isEjectionOrderReward | typeof isEjectionLocationAction>
+const isEjectionOrderAction = (value: unknown): value is EjectionOrderAction =>
+  isEjectionOrderReward(value) || (isEjectionLocationAction(value) && isRecord(value.command.receiveOrder))
+export const isRevealEjectionOrders = isObject({type: isOneOf(['revealEjectionOrders']), action: isEjectionOrderAction})
+export const isFinishEjectionOrderReveal = isObject({type: isOneOf(['finishEjectionOrderReveal']), orderAction: isFinalOrderAction})
