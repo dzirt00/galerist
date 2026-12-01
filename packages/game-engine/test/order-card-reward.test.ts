@@ -329,11 +329,13 @@ describe('MGMT-004: публичная лицевая награда с помо
     const { state, playerId, assistantId, boardIndex, orderSlot } = fixture(2, reward === 'VISITOR-BR' ? 'ORDER-05' : 'ORDER-06')
     const input = structuredClone({ ...state, plazaVisitors: state.plazaVisitors.filter(visitor => visitor.type === 'W') })
     const visitor = input.visitorBag.visitors.find(item => reward !== 'VISITOR-BR' || item.type === 'B')!
-    const result = orderCardReward(input, playerId, orderSlot, assistantId, { visitorId: visitor.id })
+    const before = structuredClone(input)
+    const result = orderCardReward(input, playerId, orderSlot, assistantId, { visitorType: visitor.type })
     expect(result.events[1]).toEqual({ type: 'VisitorMoved', visitorId: visitor.id, from: 'visitorBag', to: 'gallery', playerId })
     expect(result.state.playerBoards[boardIndex]!.gallery.visitors).toContainEqual(visitor)
     expect(result.state.visitorBag.visitors).not.toContainEqual(visitor)
     expect(result.state.artworkMarket.remainingVisitorBag).toEqual(result.state.visitorBag)
+    expect(input).toEqual(before)
   })
 
   it.each(['wrong source', 'collector limit', 'missing visitor'] as const)('поздний отказ посетителя: %s откатывает назначение', scenario => {

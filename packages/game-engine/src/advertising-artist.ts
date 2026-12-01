@@ -1,16 +1,18 @@
 import { evaluateEndConditions } from './end-conditions.js'
-import { setupComponentCatalog, type SetupTicketColor } from './component-catalog.js'
+import { setupComponentCatalog, type SetupTicketColor, type VisitorType } from './component-catalog.js'
 import { type GameEvent, type GameTransition } from './game-events.js'
 import { applyInfluenceGainToPlayer } from './influence-gain-award.js'
 import { applyAdditionalFameSpend } from './influence-fame-spending-award.js'
 import { applyTicketReward } from './ticket-reward-to-game-state.js'
 import { applyArtistFameEffects } from './artist-fame-effects.js'
 import type { GameState, PlayerId } from './types.js'
+import { selectRewardVisitor } from './reward-visitor-selection.js'
 
 export interface AdvertisingArtistRequest {
   readonly playerId: PlayerId
   readonly artistId: string
   readonly visitorId?: string
+  readonly visitorType?: VisitorType
   readonly targetInfluence?: number
   readonly requestedTicketColors?: readonly SetupTicketColor[]
   readonly replacementColorsByRequestedColor?: Readonly<Partial<Record<SetupTicketColor, SetupTicketColor>>>
@@ -99,7 +101,7 @@ export function advertisingArtist(
   } else if (token.reward === 'VISITOR-ANY') {
     const from = plazaVisitors.length > 0 ? 'plaza' : 'visitorBag'
     const source = from === 'plaza' ? plazaVisitors : visitorBag.visitors
-    const visitor = source.find(visitor => visitor.id === request.visitorId)
+    const visitor = selectRewardVisitor(source, from, request)
     if (!visitor) throw new Error('Selected visitor is unavailable in the permitted source')
     if (visitor.type === 'W' && gallery.visitors.filter(visitor => visitor.type === 'W').length >= 1 + player.soldArtworkCount) {
       throw new Error('Collector capacity exceeded')

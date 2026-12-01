@@ -1,0 +1,209 @@
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {enableAutoUnmount, flushPromises, mount} from '@vue/test-utils'
+import GameSession from '../app/GameSession.vue'
+import {readGameView} from '../app/utils/lobby-validation'
+
+const transport = vi.hoisted(() => ({invoke: vi.fn(), broadcast: (_message: {payload: {stateVersion: number}}) => {}}))
+vi.mock('nuxt/app', () => ({useNuxtApp: () => ({$supabase: {
+  functions: {invoke: transport.invoke},
+  channel: () => ({
+    on(_type: string, _filter: unknown, handler: typeof transport.broadcast) {transport.broadcast = handler; return this},
+    subscribe(handler: (status: string) => void) {handler('SUBSCRIBED'); return this},
+  }),
+  removeChannel: vi.fn(),
+}})}))
+
+const owner = '11111111-1111-4111-8111-111111111111'
+const member = '22222222-2222-4222-8222-222222222222'
+const gameId = '33333333-3333-4333-8333-333333333333'
+const artistId = 'ART-D-BLUE-01'
+const tickets = {B: 1, W: 1, R: 1}
+const emptyOrder = {orderId: null, orderStatus: null, assistant: null}
+const artist = {artistId, genre: 'D', category: 'blue', isOpen: false, fame: null, promotionLevel: 0}
+const events = [{type: 'GalleristMoved', playerId: owner, locationId: 'LOC-ARTISTS_COLONY'}, {type: 'ArtistOpened', artistId}]
+
+function response(viewer = owner, confirmed = false) {
+  return {
+    gameId, creatorId: owner, stateVersion: confirmed ? 4 : 3, turnSubmitted: confirmed,
+    availableMarketColumns: [1, 3], journal: confirmed ? [{stateVersion: 4, events}] : [],
+    projection: {
+      phase: 'regular_play', round: 1, activePlayerId: owner,
+      players: [owner, member].map((id, index) => ({
+        id, name: index ? 'Борис' : 'Анна', kind: 'human', coins: 6, influence: 10, ticketsByColor: tickets,
+      })),
+      privateGoals: {goalsByPlayer: {[viewer]: {curatorGoal: {id: 'curator-' + viewer}, dealerGoal: {id: 'dealer-' + viewer}}}},
+      playerBoards: [owner, member].map(playerId => ({
+        playerId, galleristPosition: confirmed && playerId === owner ? 'LOC-ARTISTS_COLONY' : 'LOC-MEDIA_CENTER',
+        gallery: {artworkSlots: [null, null, null, null], visitors: []},
+        assistants: {assistantOfficeIds: ['assistant-1'], assistantHireQueueIds: ['assistant-2']},
+        contract: confirmed && playerId === owner ? {artistId} : null,
+        boardReputationTokens: {}, soldArtworkIds: [], boardOrders: {1: emptyOrder, 2: emptyOrder, 3: emptyOrder},
+        orderRewardSides: {}, thirdPartitionReputationTokenId: 'rep-start',
+      })),
+      artistMarket: {slots: [confirmed ? {...artist, isOpen: true, fame: 1} : artist]},
+      artistSetup: {slots: [{artistId, availableSignatureTokenIds: ['signature-1'],
+        bonus: confirmed ? null : {id: 'bonus-1', reward: 'COINS'}}]},
+      artworkMarket: {openArtworksByGenre: {D: null, A: null, S: null, P: null}},
+      orderMarket: {visibleOrders: {1: 'ORDER-01', 2: null, 3: null, 4: null}, remainingOrderCount: 12},
+      ticketOffice: {ticketsByColor: tickets},
+      promotionSupply: {tokenIdsByLevel: {1: [], 2: [], 3: [], 4: [], 5: []}},
+      internationalMarket: {marketAssistants: [], marketReputationCells: [], locationReputationTokens: []},
+      assistantByLocation: {'LOC-ARTISTS_COLONY': null, 'LOC-MEDIA_CENTER': null,
+        'LOC-SALES_OFFICE': null, 'LOC-INTERNATIONAL_MARKET': null},
+      plazaVisitors: [], visitorBag: {visitorCount: 20}, vestibuleVisitors: [], availableArtworkSales: [], pendingEjectionOpportunity: null,
+      pendingStartingReputation: false,
+    },
+  }
+}
+
+enableAutoUnmount(afterEach)
+beforeEach(() => {
+  transport.invoke.mockReset()
+  vi.spyOn(HTMLDialogElement.prototype, 'showModal').mockImplementation(function (this: HTMLDialogElement) {this.open = true})
+  vi.spyOn(HTMLDialogElement.prototype, 'close').mockImplementation(function (this: HTMLDialogElement) {this.open = false})
+})
+afterEach(() => vi.restoreAllMocks())
+
+function mountSession(viewer = owner) {
+  const view = readGameView(response(viewer), gameId, viewer)
+  expect(view).not.toBeNull()
+  return mount(GameSession, {props: {profileId: viewer, initialGame: view!}})
+}
+
+it('показывает личный планшет, оставляет черновик локальным и синхронизирует подтверждённый журнал', async () => {
+  let viewer = owner
+  let confirmed = false
+  transport.invoke.mockImplementation(async (endpoint: string) => {
+    if (endpoint === 'submit-action') {
+      confirmed = true
+      return {data: response(owner, true), error: null}
+    }
+    return {data: response(viewer, confirmed), error: null}
+  })
+  const active = mountSession()
+  await flushPromises()
+  const activeBroadcast = transport.broadcast
+  viewer = member
+  const observer = mountSession(member)
+  await flushPromises()
+  const observerBroadcast = transport.broadcast
+  viewer = owner
+  const button = (label: string) => active.findAll('button').find(item => item.text() === label)!
+  expect(active.text()).toContain('Ваш ход, Анна')
+  expect(observer.text()).toContain('Ход игрока Анна')
+  expect(observer.text()).toContain('curator-' + member)
+  expect(observer.text()).not.toContain('curator-' + owner)
+  expect(observer.find('form').exists()).toBe(false)
+  const calls = transport.invoke.mock.calls.length
+  await active.get('button.location').trigger('click')
+  await button('Открыть художника').trigger('click')
+  await active.get('select#artist').setValue(artistId)
+  expect(button('Подтвердить ход').attributes('disabled')).toBeUndefined()
+  await button('Отменить шаг').trigger('click')
+  expect(button('Подтвердить ход').attributes('disabled')).toBeDefined()
+  await active.get('select#artist').setValue(artistId)
+  await active.get('form').trigger('submit')
+  await button('Вернуться к черновику').trigger('click')
+  expect(transport.invoke).toHaveBeenCalledTimes(calls)
+  await active.get('form').trigger('submit')
+  await button('Отправить ход').trigger('click')
+  await flushPromises()
+  expect(transport.invoke).toHaveBeenCalledWith('submit-action', {body: expect.objectContaining({
+    gameId, stateVersion: 3, clientTurnId: expect.any(String),
+    actions: [expect.objectContaining({type: 'perform_turn', playerId: owner,
+      movement: expect.objectContaining({locationId: 'LOC-ARTISTS_COLONY'}),
+      locationAction: expect.objectContaining({openArtist: expect.objectContaining({artistId})})})],
+  })})
+  expect(active.text()).toContain('Ход подтверждён')
+  expect(active.find('form').exists()).toBe(false)
+  viewer = member
+  observerBroadcast({payload: {stateVersion: 4}})
+  await flushPromises()
+  await observer.findAll('button').find(item => item.text() === 'Журнал')!.trigger('click')
+  expect(observer.get('.game-journal').text()).toContain('Художник открыт')
+  expect(observer.text()).toContain('версия 4')
+  viewer = owner
+  activeBroadcast({payload: {stateVersion: 4}})
+  await flushPromises()
+})
+
+it('показывает новые карты только после подтверждения раскрытия и позволяет выбрать их после восстановления', async () => {
+  const initial = response()
+  const revealed = {...initial, stateVersion: 4, orderReveal: {allowsManagement: true}, projection: {
+    ...initial.projection, orderMarket: {...initial.projection.orderMarket,
+      visibleOrders: {...initial.projection.orderMarket.visibleOrders, 1: 'ORDER-02'}},
+  }}
+  const settled = {...response(owner, true), stateVersion: 5}
+  let latest: unknown = initial
+  transport.invoke.mockImplementation(async (endpoint: string, request?: {body: {actions: {type: string}[]}}) => {
+    if (endpoint === 'submit-action') {
+      latest = request?.body.actions[0]?.type === 'revealOrders' ? revealed : settled
+    }
+    return {data: latest, error: null}
+  })
+  const wrapper = mountSession()
+  const button = (label: string) => wrapper.findAll('button').find(item => item.text() === label)!
+  await flushPromises()
+  await button('Отдел продаж').trigger('click')
+  await button('Получить заказ').trigger('click')
+  await wrapper.get('select#order-mode').setValue('REFRESH')
+  await wrapper.get('form').trigger('submit')
+  expect(wrapper.text()).not.toContain('ORDER-02')
+  expect(transport.invoke.mock.calls.filter(([endpoint]) => endpoint === 'submit-action')).toHaveLength(0)
+  await button('Открыть карты').trigger('click')
+  await flushPromises()
+  expect(wrapper.text()).toContain('ORDER-02')
+  expect(wrapper.text()).toContain('Новые заказы открыты')
+  expect(wrapper.findAll('button').some(item => item.text() === 'Открыть новые заказы')).toBe(false)
+  wrapper.unmount()
+
+  const restored = mount(GameSession, {props: {
+    profileId: owner, initialGame: readGameView(revealed, gameId, owner)!,
+  }})
+  await flushPromises()
+  await restored.get('select#order-mode').setValue('ACCEPT_ORDER')
+  await restored.get('select#order-id').setValue('ORDER-02')
+  await restored.get('select#order-slot').setValue('1')
+  await restored.get('form').trigger('submit')
+  await restored.findAll('button').find(item => item.text() === 'Отправить ход')!.trigger('click')
+  await flushPromises()
+  expect(transport.invoke).toHaveBeenCalledWith('submit-action', {body: expect.objectContaining({
+    stateVersion: 4,
+    actions: [expect.objectContaining({type: 'finishOrderReveal',
+      orderAction: expect.objectContaining({typeAction: 'ACCEPT_ORDER', orderId: 'ORDER-02', orderSlot: 1})})],
+  })})
+  expect(restored.text()).toContain('Ход подтверждён')
+})
+
+it('разрешает выбрать посетителя с покупаемой работы только после действия локации', async () => {
+  const initial = response()
+  const projected = {...initial, projection: {
+    ...initial.projection, artistMarket: {slots: [{...artist, isOpen: true, fame: 1}]},
+    artworkMarket: {openArtworksByGenre: {...initial.projection.artworkMarket.openArtworksByGenre,
+      D: {artwork: {id: 'WORK-D-05'}, visitors: [{id: 'visitor-work', type: 'B'}]}}},
+  }}
+  transport.invoke.mockResolvedValue({data: projected, error: null})
+  const active = mount(GameSession, {props: {profileId: owner, initialGame: readGameView(projected, gameId, owner)!}})
+  await flushPromises()
+  const button = (label: string) => active.findAll('button').find(item => item.text() === label)!
+  await button('Сообщество художников').trigger('click')
+  await button('Купить работу').trigger('click')
+  await active.get('select#artist').setValue(artistId)
+  await active.get('select#purchase-type').setValue('regular')
+  await active.get('select#timing').setValue('before_location')
+  await active.get('select#management-type').setValue('visitors')
+  expect(active.get('select#visitor-step').text()).not.toContain('visitor-work')
+  await active.get('select#timing').setValue('after_location')
+  expect(active.get('select#visitor-step').text()).toContain('visitor-work')
+  await active.get('select#visitor-step').setValue('visitor-work')
+  await button('Добавить перемещение').trigger('click')
+  await active.get('form').trigger('submit')
+  await button('Отправить ход').trigger('click')
+  expect(transport.invoke).toHaveBeenCalledWith('submit-action', {body: expect.objectContaining({
+    actions: [expect.objectContaining({type: 'perform_turn', management: {
+      timing: 'after_location', command: {
+        category: 'management_action', visitorMovementSteps: [{visitorId: 'visitor-work', destination: 'vestibule'}],
+      },
+    }})],
+  })})
+})

@@ -7,7 +7,7 @@ type AuthenticatedContext = {
 }
 
 // Only application-prepared messages reach the browser; never pass an upstream error object here.
-export function jsonError(status: number, error: string, details?: {code: string; gameId: string}): Response {
+export function jsonError(status: number, error: string, details?: {code: string; gameId: string; game?: unknown}): Response {
   return Response.json({...details, error}, {status, headers: corsHeaders})
 }
 

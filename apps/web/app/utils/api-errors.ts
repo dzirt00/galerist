@@ -8,6 +8,7 @@ export interface FunctionError {
   status?: number
   code?: string
   gameId?: string
+  game?: unknown
 }
 
 export async function getFunctionError(error: unknown, fallback: string): Promise<FunctionError> {
@@ -22,6 +23,7 @@ export async function getFunctionError(error: unknown, fallback: string): Promis
       message: body.error, status,
       code: isNonEmptyString(code) ? code : undefined,
       gameId: isUUID(gameId) ? gameId : undefined,
+      ...('game' in body ? {game: body.game} : {}),
     }
   } catch {
     return {message: fallback, status}

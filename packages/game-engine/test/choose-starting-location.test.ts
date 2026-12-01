@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   chooseStartingLocation,
+  chooseBotStartingLocation,
   setupComponentCatalog,
   startGame,
   type PlayerConfig,
@@ -39,6 +40,20 @@ function chooseAllStartingLocations(initialState: SetupGameState): SetupGameStat
 }
 
 describe('chooseStartingLocation', () => {
+  it('передаёт ход от текущего бота человеку после выбора первой свободной локации', () => {
+    const humanSetup = createGameState({playerCount: 2, seed: 42}, twoPlayerConfigs)
+    const chooserId = humanSetup.currentStartingLocationPlayerId!
+    const players = twoPlayerConfigs.map(player => player.id === chooserId ? {...player, kind: 'bot' as const} : player)
+    const setup = createGameState({playerCount: 2, seed: 42}, players)
+    const before = structuredClone(setup)
+    const {state, events} = chooseBotStartingLocation(setup)
+    expect(events).toEqual([{type: 'StartingLocationChosen', playerId: chooserId,
+      locationId: setup.availableStartingLocationIds[0]}])
+    expect(state.currentStartingLocationPlayerId).not.toBe(chooserId)
+    expect(state.availableStartingLocationIds).toEqual(setup.availableStartingLocationIds.slice(1))
+    expect(() => chooseBotStartingLocation(state)).toThrow('Current starting location player must be a bot')
+    expect(setup).toEqual(before)
+  })
   it.each(cases)(
     'выбирает локации в обратном порядке и завершает setup для %i игроков',
     (playerCount, players) => {

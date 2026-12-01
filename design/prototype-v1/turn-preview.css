@@ -1,0 +1,72 @@
+.turn-preview [hidden] { display: none !important; }
+.turn-preview .sidebar { gap: 12px; }
+.turn-preview .side-controls { margin-top: 0; }
+.turn-preview #detail,
+.turn-preview #turn-content { flex: 1; min-height: 0; overflow: auto; padding: 2px 6px 4px 2px; }
+.turn-preview .turn-options { display: grid; gap: 6px; margin: 8px 0 14px; }
+.turn-preview .turn-option { min-height: 36px; padding: 7px 9px; text-align: left; }
+.turn-preview .turn-options > div > .turn-option { width: 100%; }
+.turn-preview .turn-option[aria-pressed="true"] { border-color: #235e56; background: #d3e6dc; }
+.turn-preview button:disabled { cursor: default; opacity: .63; }
+.turn-preview .turn-reason { display: block; font-size: 13px; line-height: 1.35; margin: 3px 4px 0; color: #584f43; }
+.turn-preview .turn-label { display: block; font-weight: 600; margin-top: 12px; }
+.turn-preview .turn-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.turn-preview .turn-controls button { min-height: 36px; padding: 6px; }
+.turn-preview .turn-controls .primary { grid-column: 1 / -1; }
+.turn-preview .turn-notice { margin: 0; line-height: 1.35; }
+.turn-preview #turn-error { color: #8d291f; }
+.turn-preview #turn-content h3 { margin: 14px 0 6px; font-size: 15px; }
+.turn-preview #turn-content ol { padding-left: 22px; line-height: 1.5; }
+.turn-preview #turn-content select,
+.turn-preview .topnav select { max-width: 100%; color: #263d34; background: #faf6ea; padding: 4px; border: 1px solid #87978b; border-radius: 4px; font: inherit; }
+.turn-preview .topnav { gap: 12px; }
+.turn-preview .museum { container-type: size; }
+.turn-preview .museum-actions {
+  inset: 50% auto auto 50%;
+  width: min(100cqw, 153.333cqh);
+  aspect-ratio: 920 / 600;
+  transform: translate(-50%, -50%);
+}
+.turn-preview .museum-hit[aria-pressed="true"] { outline: 2px solid #126b71; background: #f4eab45b; }
+.turn-preview .museum-hit[aria-disabled="true"] { cursor: default; }
+.turn-preview .turn-dialog { width: min(440px, 90vw); color: #36443b; background: #f0ebdc; border: 1px solid #87978b; border-radius: 8px; padding: 22px; }
+.turn-preview .turn-dialog::backdrop { background: #1c362ca0; }
+.turn-preview .turn-dialog h2 { margin: 0; font: 25px Georgia, serif; }
+.turn-preview .turn-dialog button { min-height: 36px; padding: 6px 12px; }
+.turn-preview .turn-dialog menu { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 0; margin-bottom: 0; }
+
+@media (max-width: 1350px) {
+  .turn-preview .app { min-width: 0; }
+  .turn-preview .workspace { grid-template-columns: minmax(0, 1fr) 260px; gap: 8px; }
+  .turn-preview .board { grid-template-columns: 19% minmax(0, 1fr) 26%; gap: 5px; }
+  .turn-preview .ordersbar, .turn-preview .media { gap: 5px; padding-inline: 5px; }
+  .turn-preview .ordersbar .order { min-width: 0; flex: 1; }
+  .turn-preview .bank-stack { min-width: 38px; width: auto; gap: 2px; }
+  .turn-preview .bank-stack svg { width: 15px; }
+  .turn-preview .media .bar-label { width: auto; }
+  .turn-preview .promotion { min-width: 0; flex: 1; }
+  .turn-preview .artist-row { padding-inline: 3px; }
+  .turn-preview .artist-cards { gap: 3px; }
+  .turn-preview .artist { font-size: 10px; }
+  .turn-preview .reward-key, .turn-preview .artwork-rewards, .turn-preview .rep-token small { display: none; }
+  .turn-preview .market { padding-inline: 3px; }
+  .turn-preview .market-grid { grid-template-columns: 19px repeat(3, minmax(0, 1fr)); }
+  .turn-preview .market-cell svg { max-width: 100%; }
+  .turn-preview .sidebar { padding: 12px; }
+  .turn-preview .personal { gap: 8px; }
+}
+
+@media (max-width: 1100px) {
+  .turn-preview .genre-title { font-size: 10px; gap: 3px; }
+  .turn-preview .genre-title svg { width: 12px; }
+  .turn-preview .market .panel-heading { font-size: 12px; }
+  .turn-preview .col-head small { font-size: 9px; text-align: center; }
+  .turn-preview .payout { font-size: 9px; white-space: normal; text-align: center; }
+  .turn-preview .signatures { gap: 1px; }
+  .turn-preview .signatures span { min-width: 0; overflow: hidden; font-size: 8px; }
+  .turn-preview .artist-promotion { font-size: 8px; gap: 1px; }
+  .turn-preview .artist-promotion svg { width: 9px; }
+  .turn-preview .personal .mini-works { display: none; }
+  .turn-preview .topbar > span:nth-child(2) { display: none; }
+  .turn-preview .promotion .cost svg { width: 12px; }
+}

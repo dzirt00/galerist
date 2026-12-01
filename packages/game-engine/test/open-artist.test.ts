@@ -106,6 +106,19 @@ describe('ARTIST-001/002 public opening', () => {
     ])
   })
 
+  it('accepts a bag visitor type without disclosing any visitor ID before the choice', () => {
+    const { state, request } = fixture('VISITOR-ANY')
+    const visitor = state.visitorBag.visitors.find(item => item.type === 'B')!
+    const input = {...state, plazaVisitors: []}
+    const before = structuredClone(input)
+    const result = openArtist(input, {...request, visitorType: 'B'})
+    expect(result.state.playerBoards[0]!.gallery.visitors).toContainEqual(visitor)
+    expect(projectGameForViewer(result.state, request.playerId).visitorBag)
+      .toEqual({visitorCount: before.visitorBag.visitors.length - 1})
+    expect(() => openArtist(state, {...request, visitorType: 'B'})).toThrow('Selected visitor unavailable')
+    expect(input).toEqual(before)
+  })
+
   it.each(['direct', 'replacement', 'empty', 'missing', 'partial'])('ticket bonus: %s', mode => {
     const { state, request } = fixture('TICKET-DIFF2')
     const office = mode === 'empty' ? { B: 0, R: 0, W: 0 }

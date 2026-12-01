@@ -5,6 +5,7 @@ import {
   applyArtworkPurchaseToGameState, openArtist, receiveOrder, claimReputationToken, placeAuctionBid,
   confirmTurnDraft, createTurnDraft, updateTurnDraft, projectGameForViewer, projectEventsForViewer,
   restoreGameState, setupComponentCatalog,
+  getTurnDraftVisitorMovementOptions,
   type GameState, type GameTransition, type LocationActionCommand, type ConfirmedTurnCommand,
   type StartingLocationId, type SetupTicketColor,
 } from '../src/index.js'
@@ -89,6 +90,30 @@ function commandFor(s: Scenario): ConfirmedTurnCommand {
   }), { type: 'set_location_action', locationAction: s.action }))
 }
 const kinds = ['order', 'open', 'purchase', 'bid', 'reputation']
+it('offers a visible artwork visitor for management after purchase and commits the two effects in order', () => {
+  const s = scenario('purchase')
+  const artist = s.state.artistMarket.slots.find(item => item.artistId === s.action.artworkPurchase?.artistId)!
+  const work = s.state.artworkMarket.openArtworksByGenre[artist.genre]!
+  const visitor = work.visitors[0]!
+  const input = {
+    ...s.state, players: s.state.players.map(player => player.id === 'player-1'
+      ? {...player, ticketsByColor: {...player.ticketsByColor, [visitor.type]: 3}} : player),
+  }
+  const before = structuredClone(input)
+  const view = projectGameForViewer(input, 'player-1')
+  expect(getTurnDraftVisitorMovementOptions(view, 'player-1', [], []).some(item => item.visitor.id === visitor.id)).toBe(false)
+  expect(getTurnDraftVisitorMovementOptions(view, 'player-1', [], [], s.action))
+    .toContainEqual({visitor, position: 'plaza', destination: 'vestibule'})
+  const result = applyTurn(input, {...commandFor(s), management: {
+    timing: 'after_location', command: {category: 'management_action',
+      visitorMovementSteps: [{visitorId: visitor.id, destination: 'vestibule'}]},
+  }})
+  const moved = result.events.filter(event => event.type === 'VisitorMoved' && event.visitorId === visitor.id)
+  expect(moved.map(event => event.type === 'VisitorMoved' ? event.to : undefined)).toEqual(['plaza', 'vestibule'])
+  expect(result.state.vestibuleVisitors).toContainEqual({playerId: 'player-1', vestibuleVisitor: visitor})
+  expect(input).toEqual(before)
+})
+
 describe('TURN-002 all location actions', () => {
   for (const kind of kinds) {
     it.each(['none', 'before_location', 'after_location'] as const)(`${kind}: %s preserves effects and event order`, timing => {

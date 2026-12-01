@@ -33,12 +33,13 @@ Deno.test('start-game uses the engine on the server and projects the saved setup
       }
       assert.equal(request.headers.get('apikey'), environment.SUPABASE_SERVICE_ROLE_KEY)
       const body = await request.json()
-      assert.equal(body.p_game_id, gameId)
+      assert.ok(body.p_game_id === gameId || body.p_game_id === null)
       if (path.endsWith('/get_game_players')) {
         return Response.json({code: expired ? 'P1011' : 'P1012', message: 'private lifecycle diagnostic'}, {status: 400})
       }
-      if (path.endsWith('/get_setup_snapshot')) {
-        return Response.json(players.some(player => player.id === body.p_user_id) ? snapshot : null)
+      if (path.endsWith('/get_game_snapshot')) {
+        return Response.json(snapshot && players.some(player => player.id === body.p_user_id)
+          ? {snapshot, stateVersion: 0, creatorId: owner} : null)
       }
       if (body.p_user_id !== owner) {
         return Response.json({code: '42501', message: 'private SQL diagnostic'}, {status: 403})
@@ -79,6 +80,8 @@ Deno.test('start-game uses the engine on the server and projects the saved setup
     assert.equal(state.phase, 'setup')
     assert.equal(state.config.playerCount, 2)
     assert.equal(first.gameId, gameId)
+    assert.equal(first.stateVersion, 0)
+    assert.equal(first.creatorId, owner)
     assert.equal(first.projection.phase, 'setup')
     assert.deepEqual(first.projection.config, {playerCount: 2})
     assert.deepEqual(first.projection.privateGoals.goalsByPlayer, {[owner]: state.privateGoals.goalsByPlayer[owner]})
@@ -87,6 +90,8 @@ Deno.test('start-game uses the engine on the server and projects the saved setup
     const second = await (await get(member)).json()
     assert.deepEqual(second.projection.privateGoals.goalsByPlayer, {[member]: state.privateGoals.goalsByPlayer[member]})
     assert.equal((await get(outsider)).status, 404)
+    const restored = await handler(new Request('https://edge.test/start-game', {headers: {authorization: 'Bearer ' + member}}))
+    assert.deepEqual(await restored.json(), second)
     assert.deepEqual(await (await post(owner)).json(), first)
     assert.equal(writes, 1)
 

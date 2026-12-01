@@ -7,8 +7,9 @@ import CreateGameForm from './CreateGameForm.vue'
 import GameList from './GameList.vue'
 import type {GameListItem} from './types/lobby'
 import GameLobby from './GameLobby.vue'
+import GameSession from './GameSession.vue'
 import {getFunctionErrorMessage} from './utils/api-errors'
-import {isGameListItem, type SetupView} from './utils/lobby-validation'
+import {isGameListItem, readGameView, type GameView} from './utils/lobby-validation'
 import {isUUID} from './utils/validation'
 
 interface ChangeData {
@@ -17,7 +18,7 @@ interface ChangeData {
 }
 
 const createdGame = shallowRef<GameListItem | null>(null)
-const setup = shallowRef<SetupView | null>(null)
+const gameSession = shallowRef<GameView | null>(null)
 const lobbyMessage = ref('')
 const isCreateFormOpen = ref(false)
 const lobbyRestore = ref<'idle' | 'loading' | 'done' | 'error'>('idle')
@@ -39,12 +40,9 @@ const showSignIn = computed(() => !profile.value && !isLoadingProfile.value && !
 const isRestoringLobby = computed(() => lobbyRestore.value === 'loading')
 const canRetryLobbyRestore = computed(() => lobbyRestore.value === 'error')
 const showLobbyListActions = computed(() => lobbyRestore.value === 'done' &&
-  createdGame.value === null && setup.value === null)
+  createdGame.value === null && gameSession.value === null)
 const showCreateGame = computed(() => showLobbyListActions.value && isCreateFormOpen.value)
 const showCreateButton = computed(() => showLobbyListActions.value && !isCreateFormOpen.value)
-const setupPlayer = computed(() => setup.value?.players.find(
-  player => player.id === setup.value?.currentStartingLocationPlayerId,
-))
 
 const openCreateForm = () => {
   if (showCreateButton.value) isCreateFormOpen.value = true
@@ -66,10 +64,10 @@ const closeLobby = (message?: string) => {
   createdGame.value = null
   if (profile.value) rememberLobby(profile.value.id, null)
 }
-const openSetup = (view: SetupView) => {
+const openGameSession = (view: GameView) => {
   if (createdGame.value?.id !== view.gameId) return
   closeLobby()
-  setup.value = view
+  gameSession.value = view
 }
 const editState = (changeData: ChangeData) => {
   if (createdGame.value === null) return
@@ -105,29 +103,53 @@ const restoreLobby = async () => {
   const isCurrent = () => request === restoreRequest && profile.value?.id === profileId && createdGame.value === null
   const hint = getLobbyHint(profileId)
   const endpoint = isUUID(hint) ? `get-games?gameId=${hint}` : 'get-games'
+  const linkedId = new URLSearchParams(window.location.search).get('gameId')
+  const linkedGameId = isUUID(linkedId) ? linkedId.toLowerCase() : null
   lobbyRestoreMessage.value = ''
   lobbyRestore.value = 'loading'
 
   try {
-    const {data, error} = await $supabase.functions.invoke(endpoint, {method: 'GET'})
-    if (!isCurrent()) return
+    if (linkedGameId === null) {
+      const {data, error} = await $supabase.functions.invoke(endpoint, {method: 'GET'})
+      if (!isCurrent()) return
+      if (error) {
+        const message = await getFunctionErrorMessage(error, restoreFallback)
+        if (!isCurrent()) return
+        lobbyRestoreMessage.value = message
+        lobbyRestore.value = 'error'
+        return
+      }
+      if (data !== null) {
+        if (!isGameListItem(data) || data.occupiedSeatCount < 1) {
+          lobbyRestoreMessage.value = 'Некорректный ответ сервера'
+          lobbyRestore.value = 'error'
+          return
+        }
+        openLobby(data)
+        lobbyRestore.value = 'done'
+        return
+      }
+    }
 
-    if (error) {
-      const message = await getFunctionErrorMessage(error, restoreFallback)
+    const gameEndpoint = linkedGameId === null ? 'start-game' : `start-game?gameId=${linkedGameId}`
+    const result = await $supabase.functions.invoke(gameEndpoint, {method: 'GET'})
+    if (!isCurrent()) return
+    if (result.error) {
+      const message = await getFunctionErrorMessage(result.error, 'Не удалось восстановить партию. Попробуйте ещё раз.')
       if (!isCurrent()) return
       lobbyRestoreMessage.value = message
       lobbyRestore.value = 'error'
       return
     }
-
-    if (data !== null && (!isGameListItem(data) || data.occupiedSeatCount < 1)) {
+    const view = readGameView(result.data, linkedGameId, profileId)
+    if (result.data !== null && view === null) {
       lobbyRestoreMessage.value = 'Некорректный ответ сервера'
       lobbyRestore.value = 'error'
       return
     }
 
-    if (data === null) rememberLobby(profileId, null)
-    else openLobby(data)
+    rememberLobby(profileId, null)
+    gameSession.value = view
     lobbyRestore.value = 'done'
   } catch {
     if (!isCurrent()) return
@@ -140,7 +162,7 @@ onMounted(() => {
   watch(() => profile.value?.id, (profileId) => {
     restoreRequest++
     createdGame.value = null
-    setup.value = null
+    gameSession.value = null
     lobbyMessage.value = ''
     isCreateFormOpen.value = false
     lobbyRestoreMessage.value = ''
@@ -184,18 +206,9 @@ onUnmounted(() => { restoreRequest++ })
       @change-data="editState"
       @occupied-seat-count-change="updateOccupiedSeatCount"
       @leave-room="closeLobby"
-      @game-started="openSetup"
+      @game-started="openGameSession"
     />
-    <section v-if="setup" aria-label="Подготовка партии">
-      <h2>Подготовка партии</h2>
-      <ul aria-label="Участники партии">
-        <li v-for="player in setup.players" :key="player.id">{{ player.name }}</li>
-      </ul>
-      <p v-if="setupPlayer">Выбирает стартовую локацию: {{ setupPlayer.name }}</p>
-      <h3>Ваши цели</h3>
-      <p>Куратор: {{ setup.goals.curatorGoal.id }}</p>
-      <p>Дилер: {{ setup.goals.dealerGoal.id }}</p>
-    </section>
+    <GameSession v-if="gameSession" :key="gameSession.gameId" :initial-game="gameSession" :profile-id="profile.id" />
   </section>
   <p v-if="isLoadingProfile">Загружаем профиль…</p>
   <button

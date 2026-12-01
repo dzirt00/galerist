@@ -7,6 +7,7 @@ import { testAddBotConcurrency } from './add-bot.mjs'
 import { testLeaveGameConcurrency } from './leave-game.mjs'
 import { testRemoveBotConcurrency } from './remove-bot.mjs'
 import { testLobbyLifecycleConcurrency } from './lobby-lifecycle.mjs'
+import { testGameActionsConcurrency } from './game-actions.mjs'
 
 const testRoot = new URL('./', import.meta.url)
 const migrationRoot = new URL('../migrations/', import.meta.url)
@@ -271,11 +272,15 @@ try {
     concurrentSql,
     execute: (input) => docker(['exec', '-i', containerId, ...psqlArgs], { input }),
   })
+  await testGameActionsConcurrency({
+    concurrentSql,
+    execute: (input) => docker(['exec', '-i', containerId, ...psqlArgs], { input }),
+  })
   console.log('WEB-001/002/003/004/007 database tests passed (local PostgreSQL fixture).')
   // The container is disposable. Clear only its fixtures before exercising
   // WEB-018 against the already-applied migrations, including in the CI command.
   docker(['exec', '-i', containerId, ...psqlArgs], { input: `
-    TRUNCATE auth.users, public.profiles, public.games, public.game_snapshots, public.game_players,
+    TRUNCATE auth.users, public.profiles, public.games, public.game_snapshots, public.game_actions, public.game_players,
       public.game_passwords, public.game_creation_requests, public.bot_addition_requests, public.leave_game_requests, public.player_removal_requests, realtime.messages;
   ` })
   await testRoomRestrictions({

@@ -111,6 +111,7 @@ body{background-color:#bcc4af;background-image:linear-gradient(90deg,#dbe0cfbd,#
 </style>`;
 let finalHtml=html.replace('src="03-player-board-v4.svg"','src="player-fullhd.svg"').replace('width:min(1380px,90vw);height:min(900px,94dvh)','width:min(1760px,94vw);height:min(840px,94dvh)').replace('<span class="orders-note">Подробности — по нажатию на карту</span>',ticketBank).replace('2 работы · 3 посетителя','2 работы · 1 коллекционер').replace('</head>',rewardStyles+promotionStyles+'</head>').replace('</body>',enrichedRewardScript+'</body>');
 finalHtml=finalHtml.replace('</head>',backdropStyles+'</head>');
+finalHtml=finalHtml.replace('</head>','<link rel="stylesheet" href="turn-preview.css"><script defer src="turn-preview.js"></script></head>');
 fs.writeFileSync(path.join(dir,'fullhd.html'),finalHtml);
 let index=fs.readFileSync(path.join(dir,'index.html'),'utf8');index=index.replace('<main>','<main><p><a href="fullhd.html" style="font-size:20px">Открыть новую компоновку Full HD →</a></p>');fs.writeFileSync(path.join(dir,'index.html'),index);
 console.log('Created fullhd.html and museum-fullhd.svg');

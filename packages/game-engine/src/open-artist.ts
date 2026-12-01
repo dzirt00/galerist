@@ -1,16 +1,18 @@
 import { evaluateEndConditions } from './end-conditions.js'
-import { setupComponentCatalog, type SetupTicketColor } from './component-catalog.js'
+import { setupComponentCatalog, type SetupTicketColor, type VisitorType } from './component-catalog.js'
 import { applyArtistFameEffects } from './artist-fame-effects.js'
 import { type GameEvent, type GameTransition } from './game-events.js'
 import { calculateIntermediateIncome } from './intermediate-income.js'
 import { applyInfluenceGainToPlayer } from './influence-gain-award.js'
 import { applyTicketRewardToGameState } from './ticket-reward-to-game-state.js'
 import type { GameState, PlayerId } from './types.js'
+import { selectRewardVisitor } from './reward-visitor-selection.js'
 
 export interface OpenArtistRequest {
   readonly playerId: PlayerId
   readonly artistId: string
   readonly visitorId?: string
+  readonly visitorType?: VisitorType
   readonly fameArtistId?: string
   readonly requestedTicketColors?: readonly SetupTicketColor[]
   readonly replacementColorsByRequestedColor?: Readonly<Partial<Record<SetupTicketColor, SetupTicketColor>>>
@@ -83,7 +85,7 @@ export function openArtist(state: Readonly<GameState>, request: Readonly<OpenArt
     const source = from === 'plaza' ? next.plazaVisitors : next.visitorBag.visitors
     // Исчерпанный запас пропускается, но некорректный выбор в непустом источнике отклоняется.
     if (source.length > 0) {
-      const visitor = source.find(item => item.id === request.visitorId)
+      const visitor = selectRewardVisitor(source, from, request)
       if (!visitor) throw new Error('Selected visitor unavailable in permitted source')
       if (visitor.type === 'W' && counts.collectors >= 1 + player.soldArtworkCount) {
         throw new Error('Collector capacity exceeded')

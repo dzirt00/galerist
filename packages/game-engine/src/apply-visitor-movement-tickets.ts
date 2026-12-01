@@ -1,4 +1,5 @@
 import type { GameState, PlayerId } from './types.js'
+import { visitorMovementDestination } from './turn-draft-choices.js'
 import { freezeTransition, type GameEvent, type GameTransition } from './game-events.js'
 
 export type VisitorMovementDestination = 'plaza' | 'vestibule' | 'gallery'
@@ -35,12 +36,8 @@ export function applyVisitorMovementTickets(
     const visitor = next.plazaVisitors[plazaIndex] ?? vestibule?.vestibuleVisitor
     if (!visitor) throw new Error('Visitor is unavailable in plaza or vestibules')
     const from = plazaIndex >= 0 ? 'plaza' : 'vestibule'
-    const permitted = from === 'plaza'
-      ? step.destination === 'vestibule'
-      : vestibule!.playerId === playerId
-        ? step.destination === 'gallery'
-        : step.destination === 'plaza'
-    if (!permitted) throw new Error('Invalid ticket movement route')
+    const position = from === 'plaza' ? 'plaza' : vestibule!.playerId === playerId ? 'own_vestibule' : 'other_vestibule'
+    if (step.destination !== visitorMovementDestination(position)) throw new Error('Invalid ticket movement route')
 
     const player = next.players[playerIndex]!
     const board = next.playerBoards[boardIndex]!

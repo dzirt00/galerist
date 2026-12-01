@@ -2,6 +2,14 @@ import { deepFreeze, type StartingLocationId } from './component-catalog.js'
 import { freezeTransition, type GameTransition } from './game-events.js'
 import type { PlayerId, SetupGameState } from './types.js'
 
+/** Выбирает первую свободную локацию в порядке подготовки для текущего бота. */
+export function chooseBotStartingLocation(state: SetupGameState): GameTransition<SetupGameState> {
+  const bot = state.players.find(player => player.kind === 'bot' && player.id === state.currentStartingLocationPlayerId)
+  const locationId = state.availableStartingLocationIds[0]
+  if (!bot || !locationId) throw new Error('Current starting location player must be a bot')
+  return chooseStartingLocation(state, bot.id, locationId)
+}
+
 /** Записывает выбор стартовой локации по SETUP-012 и продолжает setup. */
 export function chooseStartingLocation(
   state: SetupGameState,

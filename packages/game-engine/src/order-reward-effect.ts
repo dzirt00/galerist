@@ -1,5 +1,5 @@
 import { evaluateEndConditions } from './end-conditions.js'
-import type { RewardId, SetupTicketColor } from './component-catalog.js'
+import type { RewardId, SetupTicketColor, VisitorType } from './component-catalog.js'
 import { type GameEvent, type GameTransition } from './game-events.js'
 import { calculateIntermediateIncome } from './intermediate-income.js'
 import { applyInfluenceGainToPlayer } from './influence-gain-award.js'
@@ -8,6 +8,7 @@ import { applyTicketRewardToGameState } from './ticket-reward-to-game-state.js'
 import { hireAssistants } from './hiring.js'
 import { receiveOrder } from './receive-order.js'
 import type { GameState, PlayerId } from './types.js'
+import { selectRewardVisitor } from './reward-visitor-selection.js'
 
 export interface OrderRewardAction {
   readonly typeAction: 'REFRESH' | 'DECLINE' | 'ACCEPT_ORDER'
@@ -19,6 +20,7 @@ export interface OrderRewardAction {
 
 export interface OrderRewardChoices {
   readonly visitorId?: string
+  readonly visitorType?: VisitorType
   readonly fameArtistId?: string
   readonly requestedTicketColors?: readonly SetupTicketColor[]
   readonly replacementColorsByRequestedColor?: Readonly<Partial<Record<SetupTicketColor, SetupTicketColor>>>
@@ -76,7 +78,7 @@ export function applyOrderRewardEffect(
       const from = reward !== 'VISITOR-BAG' && plaza.length > 0 ? 'plaza' : 'visitorBag'
       const source = from === 'plaza' ? plaza : next.visitorBag.visitors.filter(eligible)
       if (source.length === 0) break
-      const visitor = source.find(item => item.id === choices.visitorId)
+      const visitor = selectRewardVisitor(source, from, choices)
       if (!visitor) throw new Error('Selected visitor unavailable in permitted source')
       if (visitor.type === 'W' && counts.collectors >= 1 + player.soldArtworkCount) throw new Error('Collector capacity exceeded')
       const visitorBag = from === 'visitorBag'

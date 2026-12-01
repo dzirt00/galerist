@@ -17,7 +17,7 @@ export {
   triggerGameEnd,
 } from './game-lifecycle.js'
 export { createGame } from './game-setup.js'
-export { chooseStartingLocation } from './choose-starting-location.js'
+export { chooseBotStartingLocation, chooseStartingLocation } from './choose-starting-location.js'
 export {
   projectGameForViewer,
   type ProjectedGameState,
@@ -85,6 +85,7 @@ export {prepareTicketOffice, type PreparedTicketOffice} from './setup-tickets.js
 export { calculateArtworkPurchaseFameGain } from './artwork-purchase-fame.js'
 export { calculateArtworkSaleValue } from './artwork-sale-value.js'
 export { applyTurn } from './apply-turn.js'
+export { getTurnDraftVisitorMovementOptions, getTurnDraftRewardOrders } from './turn-draft-choices.js'
 export {
   curatorGoals,
   dealerGoals,

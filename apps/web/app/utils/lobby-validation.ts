@@ -11,6 +11,7 @@ import {
 } from './validation'
 import type {GameListItem} from '../types/lobby'
 import type {GamePlayer} from '~/GameLobby.vue'
+import {isAvailableMarketColumns, isGameEvents, isGameJournal, isOrderRevealView, isPlayingProjection} from './game-validation'
 
 export interface isGamePlayersResponse {
   players: GamePlayer[],
@@ -77,24 +78,61 @@ export const isProfile = isObject({id: isNonEmptyString, created_at: isNonEmptyS
 
 const isSetupGoal = isObject({id: isNonEmptyString})
 const isSetupGoals = isObject({curatorGoal: isSetupGoal, dealerGoal: isSetupGoal})
-const isSetupResponseShape = isObject({
+export const startingLocationLabels = {
+  'LOC-ARTISTS_COLONY': 'Сообщество художников',
+  'LOC-MEDIA_CENTER': 'Медиацентр',
+  'LOC-INTERNATIONAL_MARKET': 'Международный рынок',
+  'LOC-SALES_OFFICE': 'Отдел продаж',
+} as const
+export type StartingLocationId = keyof typeof startingLocationLabels
+const isStartingLocationId = (value: unknown): value is StartingLocationId =>
+  isString(value) && Object.hasOwn(startingLocationLabels, value)
+export const isStateVersion = isIntegerInRange(0, 2_147_483_647)
+const isSetupFields = isObject({
+  setupStage: isOneOf(['choosing_starting_locations', 'complete']),
+  currentStartingLocationPlayerId: isUUIDorNull,
+  availableStartingLocationIds: isArrayOf(isStartingLocationId),
+})
+const isGameViewShape = isObject({
   gameId: isUUID,
+  stateVersion: isStateVersion,
+  creatorId: isUUID,
   projection: isObject({
-    phase: isOneOf(['setup']),
+    phase: isOneOf(['setup', 'regular_play', 'ending_current_round', 'final_round', 'final_scoring', 'finished']),
     players: isArrayOf(isObject({id: isUUID, name: isNonEmptyString, kind: isOneOf(['human', 'bot'])})),
-    currentStartingLocationPlayerId: isUUID,
+    activePlayerId: isUUIDorNull,
     privateGoals: isObject({goalsByPlayer: isRecord}),
   }),
 })
 
-export function readSetupView(data: unknown, gameId: string, viewerId: string) {
-  if (!isSetupResponseShape(data) || data.gameId !== gameId) return null
-  const {players, currentStartingLocationPlayerId, privateGoals} = data.projection
+export function readGameView(data: unknown, gameId: string | null, viewerId: string) {
+  if (!isGameViewShape(data) || (gameId !== null && data.gameId !== gameId)) return null
+  const {players, phase, activePlayerId, privateGoals} = data.projection
   const goals = privateGoals.goalsByPlayer[viewerId]
-  if (!isSetupGoals(goals) || Object.keys(privateGoals.goalsByPlayer).length !== 1 ||
+  const canRevealGoals = phase === 'final_scoring' || phase === 'finished'
+  if (!isSetupGoals(goals) || (!canRevealGoals && Object.keys(privateGoals.goalsByPlayer).length !== 1) ||
     !isSeatCount(players.length) || !players.some(player => player.id === viewerId && player.kind === 'human') ||
-    !players.some(player => player.id === currentStartingLocationPlayerId)) return null
-  return {gameId, players, currentStartingLocationPlayerId, goals}
+    !players.some(player => player.id === data.creatorId && player.kind === 'human') ||
+    (activePlayerId !== null && !players.some(player => player.id === activePlayerId))) return null
+  const {events, journal, turnSubmitted, availableMarketColumns, orderReveal} = data as Record<string, unknown>
+  if ((events !== undefined && !isGameEvents(events)) || (journal !== undefined && !isGameJournal(journal)) ||
+    (turnSubmitted !== undefined && !isBoolean(turnSubmitted)) ||
+    (availableMarketColumns !== undefined && !isAvailableMarketColumns(availableMarketColumns)) ||
+    (orderReveal !== undefined && !isOrderRevealView(orderReveal))) return null
+  const view = {gameId: data.gameId, stateVersion: data.stateVersion, creatorId: data.creatorId, players, goals, activePlayerId,
+    events: events ?? [], journal, turnSubmitted: turnSubmitted === true, availableMarketColumns: availableMarketColumns ?? [], orderReveal}
+  if (phase !== 'setup') {
+    const projection: unknown = data.projection
+    const board = isPlayingProjection(projection) ? projection : null
+    if (isRecord(projection) && 'playerBoards' in projection && (!board || !board.playerBoards.some(item => item.playerId === viewerId))) return null
+    return {...view, phase, board}
+  }
+  if (!isSetupFields(data.projection)) return null
+  const {setupStage, currentStartingLocationPlayerId, availableStartingLocationIds} = data.projection
+  if (setupStage === 'choosing_starting_locations'
+    ? !players.some(player => player.id === currentStartingLocationPlayerId) || !availableStartingLocationIds.length
+    : currentStartingLocationPlayerId !== null) return null
+  return {...view, phase, setupStage, currentStartingLocationPlayerId, availableStartingLocationIds}
 }
 
-export type SetupView = NonNullable<ReturnType<typeof readSetupView>>
+export type GameView = NonNullable<ReturnType<typeof readGameView>>

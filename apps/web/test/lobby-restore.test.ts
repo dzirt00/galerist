@@ -41,7 +41,7 @@ beforeEach(() => {
   window.sessionStorage.clear()
   api.profile = ref(null)
   api.invoke.mockReset().mockImplementation(async (name: string) => {
-    if (name === 'get-games') return {data: null, error: null}
+    if (name.startsWith('get-games') || name === 'start-game') return {data: null, error: null}
     if (name === 'game-list') return {data: [], error: null}
     if (name === 'get-game-players') return {data: roster, error: null}
     throw new Error('Unexpected function ' + name)

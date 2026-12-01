@@ -229,11 +229,14 @@ describe('PROMO-001/PROMO-002: public atomic promotion', () => {
     const { state: base, request } = scenario(4)
     const visitor = base.visitorBag.visitors.find(visitor => visitor.type === 'B')!
     const state = { ...base, plazaVisitors: [] }
-    const result = advertisingArtist(state, { ...request, visitorId: visitor.id })
+    const before = structuredClone(state)
+    const result = advertisingArtist(state, { ...request, visitorType: visitor.type })
     expect(result.state.visitorBag.visitors).toEqual(state.visitorBag.visitors.filter(item => item.id !== visitor.id))
     expect(result.state.artworkMarket.remainingVisitorBag).toEqual(result.state.visitorBag)
     expect(result.events[2]).toEqual({ type: 'VisitorMoved', visitorId: visitor.id, from: 'visitorBag', to: 'gallery', playerId: request.playerId })
     expect(projectGameForViewer(result.state, null).visitorBag).toEqual({ visitorCount: state.visitorBag.visitors.length - 1 })
+    expect(() => advertisingArtist(base, {...request, visitorType: visitor.type})).toThrow('Selected visitor is unavailable')
+    expect(state).toEqual(before)
   })
 
   it('continues promoting a superstar without a second fame or coin award', () => {

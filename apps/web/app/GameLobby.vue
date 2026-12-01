@@ -8,7 +8,7 @@ import {
   isSettingsResult,
   isSeatCount,
   isTurnDurationMinutes,
-  isAddBot, isResponseDeleteUser, readSetupView, type SetupView
+  isAddBot, isResponseDeleteUser, readGameView, type GameView
 } from './utils/lobby-validation'
 import {getFunctionErrorMessage, getFunctionError} from './utils/api-errors'
 
@@ -51,7 +51,7 @@ const emit = defineEmits<{
   changeData: [value: ChangeData]
   occupiedSeatCountChange: [value: number]
   leaveRoom: [value?: string]
-  gameStarted: [value: SetupView]
+  gameStarted: [value: GameView]
 }>()
 let active = true
 let refreshPending = false
@@ -180,7 +180,7 @@ async function loadSetup(gameId: string, start: boolean) {
     message.value = failure.message
     return
   }
-  const setup = readSetupView(response.data, gameId, props.profileId)
+  const setup = readGameView(response.data, gameId, props.profileId)
   if (!setup) {
     message.value = 'Некорректный ответ сервера'
     return

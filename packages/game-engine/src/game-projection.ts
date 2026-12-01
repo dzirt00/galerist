@@ -1,6 +1,7 @@
 import { deepFreeze, setupComponentCatalog } from './component-catalog.js'
 import type { GameState, PlayerId } from './types.js'
 import { getAvailableArtworkSales } from './available-artwork-sales.js'
+import { hasPendingStartingReputation } from './starting-reputation.js'
 
 /** Создаёт проекцию для viewer без seed и скрытых порядков по ADR-001. */
 export function projectGameForViewer(
@@ -88,6 +89,7 @@ export function projectGameForViewer(
       remainingDealerGoalCount: state.privateGoals.remainingDealerGoals.length,
     },
     pendingEjectionOpportunity: state.pendingEjectionOpportunity,
+    pendingStartingReputation: hasPendingStartingReputation(state),
     playerBoards: state.playerBoards,
     availableArtworkSales: playerBoard ? getAvailableArtworkSales(playerBoard) : [],
     plazaVisitors: state.plazaVisitors,
