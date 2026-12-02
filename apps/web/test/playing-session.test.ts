@@ -16,7 +16,7 @@ vi.mock('nuxt/app', () => ({useNuxtApp: () => ({$supabase: {
 const owner = '11111111-1111-4111-8111-111111111111'
 const member = '22222222-2222-4222-8222-222222222222'
 const gameId = '33333333-3333-4333-8333-333333333333'
-const artistId = 'ART-D-BLUE-01'
+const artistId = 'ART-D-BLUE-1'
 const tickets = {B: 1, W: 1, R: 1}
 const emptyOrder = {orderId: null, orderStatus: null, assistant: null}
 const artist = {artistId, genre: 'D', category: 'blue', isOpen: false, fame: null, promotionLevel: 0}
@@ -31,14 +31,17 @@ function response(viewer = owner, confirmed = false) {
       players: [owner, member].map((id, index) => ({
         id, name: index ? 'Борис' : 'Анна', kind: 'human', coins: 6, influence: 10, ticketsByColor: tickets,
       })),
-      privateGoals: {goalsByPlayer: {[viewer]: {curatorGoal: {id: 'curator-' + viewer}, dealerGoal: {id: 'dealer-' + viewer}}}},
+      privateGoals: {goalsByPlayer: {[viewer]: {
+        curatorGoal: {id: viewer === owner ? 'CURATOR-01' : 'CURATOR-02'},
+        dealerGoal: {id: viewer === owner ? 'DEALER-01' : 'DEALER-02'},
+      }}},
       playerBoards: [owner, member].map(playerId => ({
         playerId, galleristPosition: confirmed && playerId === owner ? 'LOC-ARTISTS_COLONY' : 'LOC-MEDIA_CENTER',
         gallery: {artworkSlots: [null, null, null, null], visitors: []},
         assistants: {assistantOfficeIds: ['assistant-1'], assistantHireQueueIds: ['assistant-2']},
         contract: confirmed && playerId === owner ? {artistId} : null,
         boardReputationTokens: {}, soldArtworkIds: [], boardOrders: {1: emptyOrder, 2: emptyOrder, 3: emptyOrder},
-        orderRewardSides: {}, thirdPartitionReputationTokenId: 'rep-start',
+        orderRewardSides: {}, thirdPartitionReputationTokenId: 'REP-001',
       })),
       artistMarket: {slots: [confirmed ? {...artist, isOpen: true, fame: 1} : artist]},
       artistSetup: {slots: [{artistId, availableSignatureTokenIds: ['signature-1'],
@@ -109,7 +112,17 @@ it('показывает стартовую репутацию её владел
   expect(guest.find('form').exists()).toBe(false)
   expect(host.get('[aria-label="Таймер хода"]').text()).toContain('Анна')
   viewer = owner
-  await host.get('select#reputation-cell').setValue('BOARD-REP-R2-L')
+  const toggle = host.get('.player-summary button[aria-haspopup="dialog"]')
+  expect(toggle.attributes('data-playable')).toBe('true')
+  const cellLabel = host.get('[data-tablet-choice="BOARD-REP-R2-L"]').text()
+  await toggle.trigger('click')
+  const tablet = host.get('#player-tablet')
+  expect(tablet.attributes('open')).toBeDefined()
+  expect(tablet.get('.reputation-token').text()).toContain('За каждые полные 3 очка влияния')
+  expect(tablet.get('.reputation-token').text()).toContain('1 монета')
+  await tablet.findAll('button[data-playable="true"]').find(button => button.attributes('aria-label') === cellLabel)!.trigger('click')
+  await flushPromises()
+  expect(tablet.attributes('open')).toBeUndefined()
   await host.get('form[aria-label="Стартовая репутация"]').trigger('submit')
   await flushPromises()
   expect(transport.invoke).toHaveBeenCalledWith('submit-action', {body: expect.objectContaining({stateVersion: 4, actions: [
@@ -201,17 +214,31 @@ it('показывает личный планшет, оставляет чер�
   const button = (label: string) => active.findAll('button').find(item => item.text() === label)!
   expect(active.text()).toContain('Ваш ход, Анна')
   expect(observer.text()).toContain('Ход игрока Анна')
-  expect(observer.text()).toContain('curator-' + member)
-  expect(observer.text()).not.toContain('curator-' + owner)
+  expect(observer.get('[aria-label="Куратор"]').text()).toContain('Скульптуры ×2')
+  expect(observer.get('[aria-label="Куратор"]').text()).not.toContain('Фотографии ×2')
+  expect(active.get('[aria-label="Куратор"]').text()).toContain('Фотографии ×2')
+  expect(active.get('[aria-label="Арт-дилер"]').text()).toContain('Скульптуры ×2')
   expect(observer.find('form').exists()).toBe(false)
   const calls = transport.invoke.mock.calls.length
-  await active.get('button.location').trigger('click')
-  await button('Открыть художника').trigger('click')
-  await active.get('select#artist').setValue(artistId)
+  expect(active.find('[data-playable="true"]').exists()).toBe(false)
+  expect(active.find('select').exists()).toBe(false)
+  await button('Основное действие').trigger('click')
+  expect(active.get('button[aria-label="Медиацентр"]').attributes('disabled')).toBeDefined()
+  await active.get('button[aria-label="Сообщество художников"][data-playable="true"]').trigger('click')
+  await active.get('button[aria-label="Открыть художника"][data-playable="true"]').trigger('click')
+  await button('Пропустить шаг').trigger('click')
+  expect(active.get('button.artist-card[data-playable="true"]').text()).toContain('Эмиль Валь')
+  await active.get('button.artist-card[data-playable="true"]').trigger('click')
+  await active.get('button[aria-label="Цифровая работа · Влияние"]').trigger('click')
+  const details = active.get('[aria-label="Подробности"]')
+  expect(details.text()).toContain('Лицевая награда · Влияние')
+  expect(details.text()).toContain('2 влияния за каждую знаменитость в вашей галерее + 1 влияние за каждого коллекционера')
+  expect(details.text()).toContain('2 монеты за каждого инвестора в вашей галерее + 1 монета за каждого коллекционера')
+  await button('Вернуться к ходу').trigger('click')
   expect(button('Подтвердить ход').attributes('disabled')).toBeUndefined()
   await button('Отменить шаг').trigger('click')
   expect(button('Подтвердить ход').attributes('disabled')).toBeDefined()
-  await active.get('select#artist').setValue(artistId)
+  await active.get('button.artist-card[data-playable="true"]').trigger('click')
   await active.get('form').trigger('submit')
   await button('Вернуться к черновику').trigger('click')
   expect(transport.invoke).toHaveBeenCalledTimes(calls)
@@ -237,6 +264,27 @@ it('показывает личный планшет, оставляет чер�
   await flushPromises()
 })
 
+it('показывает формулу выбранной стороны выполненного заказа в планшете', async () => {
+  const initial = response()
+  const data = {...initial, projection: {...initial.projection, playerBoards: initial.projection.playerBoards.map(board => {
+    if (board.playerId !== owner) return board
+    return {...board, boardOrders: {...board.boardOrders,
+      1: {orderId: 'ORDER-05', orderStatus: 'completed', assistant: 'assistant-1'},
+    }, orderRewardSides: {1: 'coins'}}
+  })}}
+  transport.invoke.mockResolvedValue({data, error: null})
+  const view = mount(GameSession, {props: {profileId: owner, initialGame: readGameView(data, gameId, owner)!}})
+  await flushPromises()
+  await view.get('.tablet-toggle').trigger('click')
+  expect(view.get('.tablet-order').text()).toContain('Картина · Инвестор или знаменитость')
+  await view.get('button[aria-label="Награды заказа 1"]').trigger('click')
+  const details = view.get('.tablet-order-description')
+  expect(details.text()).toContain('Награда оборота')
+  expect(details.text()).toContain('2 монеты за каждого инвестора в вашей галерее + 1 монета за каждого коллекционера')
+  expect(details.text()).toContain('Награда этой стороны уже получена')
+  expect(details.text()).not.toContain('2 влияния')
+})
+
 it('показывает новые карты только после подтверждения раскрытия и позволяет выбрать их после восстановления', async () => {
   const initial = response()
   const revealed = {...initial, stateVersion: 4, orderReveal: {allowsManagement: true}, projection: {
@@ -254,15 +302,21 @@ it('показывает новые карты только после подт�
   const wrapper = mountSession()
   const button = (label: string) => wrapper.findAll('button').find(item => item.text() === label)!
   await flushPromises()
-  await button('Отдел продаж').trigger('click')
-  await button('Получить заказ').trigger('click')
-  await wrapper.get('select#order-mode').setValue('REFRESH')
+  await button('Основное действие').trigger('click')
+  await wrapper.get('button[aria-label="Отдел продаж"][data-playable="true"]').trigger('click')
+  await wrapper.get('button[aria-label="Получить заказ"][data-playable="true"]').trigger('click')
+  await button('Пропустить шаг').trigger('click')
+  await wrapper.get('[data-choice="order-mode"] button[data-value="REFRESH"]').trigger('click')
   await wrapper.get('form').trigger('submit')
-  expect(wrapper.text()).not.toContain('ORDER-02')
+  expect(wrapper.find('button[aria-label="Фотография · Новый заказ"]').exists()).toBe(false)
   expect(transport.invoke.mock.calls.filter(([endpoint]) => endpoint === 'submit-action')).toHaveLength(0)
   await button('Открыть карты').trigger('click')
   await flushPromises()
-  expect(wrapper.text()).toContain('ORDER-02')
+  const revealedCard = wrapper.get('button[aria-label="Фотография · Новый заказ"]')
+  expect(revealedCard.text()).toBe('')
+  expect(revealedCard.findAll('svg')).toHaveLength(2)
+  expect(revealedCard.attributes('title')).toBe('Фотография · Новый заказ')
+  expect(wrapper.get('[aria-label="Открытые заказы и касса"]').text()).not.toContain('ORDER-')
   expect(wrapper.text()).toContain('Новые заказы открыты')
   expect(wrapper.findAll('button').some(item => item.text() === 'Открыть новые заказы')).toBe(false)
   wrapper.unmount()
@@ -271,9 +325,10 @@ it('показывает новые карты только после подт�
     profileId: owner, initialGame: readGameView(revealed, gameId, owner)!,
   }})
   await flushPromises()
-  await restored.get('select#order-mode').setValue('ACCEPT_ORDER')
-  await restored.get('select#order-id').setValue('ORDER-02')
-  await restored.get('select#order-slot').setValue('1')
+  await restored.get('[data-choice="order-mode"] button[data-value="ACCEPT_ORDER"]').trigger('click')
+  await restored.get('button[aria-label="Фотография · Новый заказ"][data-playable="true"]').trigger('click')
+  await restored.get('[data-tablet-choice="1"]').trigger('click')
+  await restored.get('[data-choice="replace-B"] button[data-value=""]').trigger('click')
   await restored.get('form').trigger('submit')
   await restored.findAll('button').find(item => item.text() === 'Отправить ход')!.trigger('click')
   await flushPromises()
@@ -296,17 +351,26 @@ it('разрешает выбрать посетителя с покупаемо
   const active = mount(GameSession, {props: {profileId: owner, initialGame: readGameView(projected, gameId, owner)!}})
   await flushPromises()
   const button = (label: string) => active.findAll('button').find(item => item.text() === label)!
-  await button('Сообщество художников').trigger('click')
-  await button('Купить работу').trigger('click')
-  await active.get('select#artist').setValue(artistId)
-  await active.get('select#purchase-type').setValue('regular')
-  await active.get('select#timing').setValue('before_location')
-  await active.get('select#management-type').setValue('visitors')
-  expect(active.get('select#visitor-step').text()).not.toContain('visitor-work')
-  await active.get('select#timing').setValue('after_location')
-  expect(active.get('select#visitor-step').text()).toContain('visitor-work')
-  await active.get('select#visitor-step').setValue('visitor-work')
-  await button('Добавить перемещение').trigger('click')
+  await button('Основное действие').trigger('click')
+  await active.get('button[aria-label="Сообщество художников"][data-playable="true"]').trigger('click')
+  await active.get('button[aria-label="Купить работу"][data-playable="true"]').trigger('click')
+  await button('Пропустить шаг').trigger('click')
+  const work = active.get('button.artwork-card[data-playable="true"]')
+  expect(work.text()).toContain('Тихая геометрия')
+  await work.trigger('click')
+  await active.get('[data-choice="purchase-type"] button[data-value="regular"]').trigger('click')
+  for (const id of ['target-influence', 'replace-B', 'replace-R', 'replace-W']) {
+    await active.get(`[data-choice="${id}"] button[data-value=""]`).trigger('click')
+  }
+  await button('Управление').trigger('click')
+  await button('До действия локации').trigger('click')
+  await button('Переместить посетителей').trigger('click')
+  expect(active.find('button[data-visitor="visitor-work"]').exists()).toBe(false)
+  await button('После действия локации').trigger('click')
+  await button('Переместить посетителей').trigger('click')
+  await active.get('.plaza button[data-visitor="visitor-work"]').trigger('click')
+  expect(active.find('.plaza button[data-visitor="visitor-work"]').exists()).toBe(false)
+  expect(active.find('.vestibule button[data-visitor="visitor-work"]').exists()).toBe(true)
   await active.get('form').trigger('submit')
   await button('Отправить ход').trigger('click')
   expect(transport.invoke).toHaveBeenCalledWith('submit-action', {body: expect.objectContaining({
@@ -316,4 +380,63 @@ it('разрешает выбрать посетителя с покупаемо
       },
     }})],
   })})
+})
+
+it('показывает выдворенному игроку действия его локации и принимает перемещение с поля', async () => {
+  const initial = response(member, true)
+  const data = {...initial, projection: {...initial.projection,
+    pendingEjectionOpportunity: {playerId: member, locationId: 'LOC-SALES_OFFICE'},
+    plazaVisitors: [{id: 'visitor-plaza', type: 'B'}],
+  }}
+  transport.invoke.mockResolvedValue({data, error: null})
+  const view = mount(GameSession, {props: {profileId: member, initialGame: readGameView(data, gameId, member)!}})
+  await flushPromises()
+  const button = (label: string) => view.findAll('button').find(item => item.text() === label)!
+  expect(view.find('[aria-label="Выбор действия"]').exists()).toBe(false)
+  await button('Выполнить действие локации за влияние').trigger('click')
+  expect(view.get('button[aria-label="Получить заказ"]').attributes('data-playable')).toBe('true')
+  expect(view.get('button[aria-label="Открыть художника"]').attributes('disabled')).toBeDefined()
+  await button('Переместить посетителей').trigger('click')
+  await view.get('.plaza button[data-visitor="visitor-plaza"]').trigger('click')
+  expect(view.find('button[data-visitor="visitor-plaza"]').exists()).toBe(false)
+  expect(view.find('.vestibule .visitor[data-color="B"]').exists()).toBe(true)
+  await view.get('form[aria-label="Выдворение · Отдел продаж"]').trigger('submit')
+  expect(transport.invoke).toHaveBeenCalledWith('submit-action', {body: expect.objectContaining({
+    actions: [{type: 'applyEjectionVisitorMovement', steps: [{visitorId: 'visitor-plaza', destination: 'vestibule'}]}],
+  })})
+})
+
+it('останавливает ход у обоих клиентов, разрешает голос только участнику и показывает серверную отмену', async () => {
+  const timeoutId = '44444444-4444-4444-8444-444444444444'
+  let viewer = owner
+  let cancelled = false
+  const serverMessage = 'Участники проголосовали за отмену партии.'
+  transport.invoke.mockImplementation(async (_endpoint: string, options: {body?: unknown}) => {
+    if (options.body) {
+      expect(options.body).toEqual({gameId, timeoutId, decision: 'cancel'})
+      expect(viewer).toBe(member)
+      cancelled = true
+    }
+    if (cancelled) return {error: {context: Response.json({
+      error: serverMessage, code: 'GAME_CANCELLED', gameId,
+    }, {status: 410})}}
+    return {data: {...response(viewer), turnClock: {playerId: owner, deadlineAt: Date.now() - 1000},
+      turnTimeout: {id: timeoutId, playerId: owner, mode: 'vote', canVote: viewer === member,
+        eligibleCount: 1, cancelVotes: 0, replaceVotes: 0, vote: null}}}
+  })
+  const waiting = mountSession()
+  await flushPromises()
+  const notifyWaiting = transport.broadcast
+  expect(waiting.get('[role="dialog"]').text()).toContain('Время хода истекло')
+  expect(waiting.get('[role="dialog"] button').attributes()).toHaveProperty('disabled')
+  viewer = member
+  const voting = mountSession(member)
+  await flushPromises()
+  expect(voting.get('[role="dialog"] button').attributes()).not.toHaveProperty('disabled')
+  await voting.get('[role="dialog"] button').trigger('click')
+  await flushPromises()
+  expect(voting.emitted('cancelled')?.[0]).toEqual([serverMessage])
+  notifyWaiting({payload: {stateVersion: 4}})
+  await flushPromises()
+  expect(waiting.emitted('cancelled')?.[0]).toEqual([serverMessage])
 })

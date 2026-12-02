@@ -133,37 +133,43 @@ const joinGame = async (game: CardRoom) => {
 
 <template>
 
-  <section aria-label="Список комнат">
-    <h2>Комнаты</h2>
-    <section v-if="hasLoaded">
-      <label for="searchQuery">поиск комнат</label>
-      <input id="searchQuery" v-model="searchQuery">
-    </section>
-    <button :disabled="isBusy" type="button" @click="loadList">Обновить</button>
+  <section class="account-rooms" aria-label="Список комнат">
+    <header class="account-list-header">
+      <h2>Доступные комнаты</h2>
+      <button class="account-button" :disabled="isBusy" type="button" @click="loadList">Обновить</button>
+    </header>
+    <div v-if="hasLoaded" class="account-field">
+      <label for="searchQuery">Поиск комнат</label>
+      <input id="searchQuery" v-model="searchQuery" type="search" placeholder="Имя создателя">
+    </div>
     <p v-if="message" role="alert">{{ message }}</p>
     <p v-if="isLoading" role="status">Загружаем комнаты…</p>
-    <p v-if="showEmptyList">Комнат пока нет</p>
-    <p v-if="messageFailSearch">По вашему запросу ничего не найдено</p>
-    <article v-for="card in roomCards" :key="card.game.id" :aria-label="card.label">
-      <div>
-        <p>Комната {{ card.game.display_name }}</p>
-        <p>Всего мест: {{ card.game.seat_count }}</p>
-        <p>Занято: {{ card.game.occupiedSeatCount }}</p>
-        <p>Свободно: {{ card.freeSeatCount }}</p>
-        <p>Количество минут на ход игрока {{ card.game.turnDurationMinutes }}</p>
-        <p>Пароль: {{ card.passwordLabel }}</p>
-      </div>
-      <div v-if="card.isFull">Нет свободных мест</div>
-      <form @submit.prevent="joinGame(card)">
-        <template v-if="card.game.hasPassword">
-          <label :for="card.passwordInputId">Пароль комнаты</label>
-          <input :id="card.passwordInputId" v-model="passwords[card.game.id]" type="password" autocomplete="off">
-        </template>
-        <button type="submit" :disabled="card.isJoinDisabled">
-          {{ card.joinLabel }}
-        </button>
-      </form>
-    </article>
+    <p v-if="showEmptyList" class="account-empty">Комнат пока нет</p>
+    <p v-if="messageFailSearch" class="account-empty">По вашему запросу ничего не найдено</p>
+    <div class="account-room-list">
+      <article v-for="card in roomCards" :key="card.game.id" class="account-room" :aria-label="card.label">
+        <div class="account-room__details">
+          <h3>Комната {{ card.game.display_name }}</h3>
+          <div class="account-room__meta">
+            <p>Всего мест: {{ card.game.seat_count }}</p>
+            <p>Занято: {{ card.game.occupiedSeatCount }}</p>
+            <p>Свободно: {{ card.freeSeatCount }}</p>
+            <p>Количество минут на ход игрока {{ card.game.turnDurationMinutes }}</p>
+            <p>Пароль: {{ card.passwordLabel }}</p>
+          </div>
+          <p v-if="card.isFull" class="account-room__full">Нет свободных мест</p>
+        </div>
+        <form class="account-room__join" @submit.prevent="joinGame(card)">
+          <div v-if="card.game.hasPassword" class="account-field">
+            <label :for="card.passwordInputId">Пароль комнаты</label>
+            <input :id="card.passwordInputId" v-model="passwords[card.game.id]" type="password" autocomplete="off">
+          </div>
+          <button type="submit" :disabled="card.isJoinDisabled">
+            {{ card.joinLabel }}
+          </button>
+        </form>
+      </article>
+    </div>
 
     <p v-if="joinMessage" role="alert">{{ joinMessage }}</p>
     <button v-if="ownLobbyId" type="button" :disabled="isReturnDisabled" @click="returnToOwnLobby">

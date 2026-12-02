@@ -26,11 +26,13 @@ const isBoardShape = isObject({
   orderRewardSides: isRecord,
 })
 type Board = (typeof isBoardShape extends Validator<infer T> ? T : never) & {
+  thirdPartitionReputationTokenId?: string | null
   reputationTokenArtworkIds?: Record<string, unknown> | null
   ejectedAssistant?: {assistantId: string} | null
 }
 const isEjectedAssistant = nullable(isObject({assistantId: isId}))
 const isBoard = (value: unknown): value is Board => isRecord(value) && isBoardShape(value) &&
+  (value.thirdPartitionReputationTokenId === undefined || nullable(isId)(value.thirdPartitionReputationTokenId)) &&
   (value.reputationTokenArtworkIds === undefined || nullable(isRecord)(value.reputationTokenArtworkIds)) &&
   (value.ejectedAssistant === undefined || isEjectedAssistant(value.ejectedAssistant))
 

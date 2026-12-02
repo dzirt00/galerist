@@ -11,6 +11,10 @@ export interface FunctionError {
   game?: unknown
 }
 
+export function isGameEndedError(error: FunctionError) {
+  return error.code === 'GAME_INACTIVE' || error.code === 'GAME_CANCELLED' || error.code === 'GAME_PLAYER_REPLACED'
+}
+
 export async function getFunctionError(error: unknown, fallback: string): Promise<FunctionError> {
   if (!isRecord(error) || !(error.context instanceof Response) || error.context.status < 400) return {message: fallback}
   const status = error.context.status

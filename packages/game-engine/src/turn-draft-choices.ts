@@ -1,4 +1,4 @@
-import type { ArtworkGenre, VisitorInstance } from './component-catalog.js'
+import type { ArtworkGenre, SetupTicketColor, VisitorInstance } from './component-catalog.js'
 import type { VisitorMovementDestination, VisitorMovementStep } from './apply-visitor-movement-tickets.js'
 import type { BoardOrders } from './player-boards.js'
 import type { LocationActionCommand } from './types.js'
@@ -16,13 +16,22 @@ export function visitorMovementDestination(from: 'plaza' | 'own_vestibule' | 'ot
   return from === 'own_vestibule' ? 'gallery' : 'plaza'
 }
 
-/** Варианты черновика используют только видимые фигуры. Команда отдельно проверяет оплату и фактическую позицию. */
+export function hasVisitorTicket(count: number) {
+  return Number.isSafeInteger(count) && count > 0
+}
+
+export function hasCollectorCapacity(soldArtworkCount: number, collectorCount: number) {
+  return collectorCount < 1 + soldArtworkCount
+}
+
+/** Варианты видимых фигур с учётом оплаты, если доступен запас билетов на момент управления. */
 export function getTurnDraftVisitorMovementOptions(
   view: VisibleVisitors,
   playerId: string,
   galleryVisitors: readonly VisitorInstance[],
   steps: readonly VisitorMovementStep[],
   precedingAction?: LocationActionCommand,
+  movementBudget?: {ticketsByColor: Readonly<Record<SetupTicketColor, number>>, soldArtworkCount: number},
 ) {
   type Position = 'plaza' | 'own_vestibule' | 'other_vestibule'
   const positions = new Map<string, {visitor: VisitorInstance, position: Position}>()
@@ -43,13 +52,22 @@ export function getTurnDraftVisitorMovementOptions(
       ?? precedingAction.claimReputationToken?.choices?.visitorId ?? precedingAction.placeAuctionBid?.choices?.visitorId
     if (rewardedVisitorId) positions.delete(rewardedVisitorId)
   }
+  const tickets = movementBudget && {...movementBudget.ticketsByColor}
+  let collectorCount = galleryVisitors.filter(visitor => visitor.type === 'W').length
   for (const step of steps) {
     const entry = positions.get(step.visitorId)
     if (!entry || visitorMovementDestination(entry.position) !== step.destination) continue
+    if (tickets) tickets[entry.visitor.type]--
+    if (step.destination === 'gallery' && entry.visitor.type === 'W') collectorCount++
     if (step.destination === 'gallery') positions.delete(step.visitorId)
     else put(entry.visitor, step.destination === 'plaza' ? 'plaza' : 'own_vestibule')
   }
-  return [...positions.values()].map(({visitor, position}) => ({visitor, position, destination: visitorMovementDestination(position)}))
+  return [...positions.values()].map(({visitor, position}) => {
+    const destination = visitorMovementDestination(position)
+    const available = (!tickets || hasVisitorTicket(tickets[visitor.type])) &&
+      (!movementBudget || destination !== 'gallery' || visitor.type !== 'W' || hasCollectorCapacity(movementBudget.soldArtworkCount, collectorCount))
+    return {visitor, position, destination, ...(movementBudget && {available})}
+  })
 }
 
 /** Видимые карты, к которым действие управления обращается после выбранной продажи или получения. */

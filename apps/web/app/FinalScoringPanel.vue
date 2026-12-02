@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed, ref} from 'vue'
 import type {ConsequenceAction} from './types/playing-action'
-import {genres} from './utils/game-labels'
+import {artworkLabel, genres} from './utils/game-labels'
 import type {GameView} from './utils/lobby-validation'
 
 const props = defineProps<{game: Exclude<GameView, {phase: 'setup'}>, profileId: string, locked: boolean}>()
@@ -19,7 +19,7 @@ const auction = computed(() => props.game.finalAuctionChoice)
 const chooser = computed(() => props.game.players.find(player => player.id === auction.value?.playerId))
 const canChoose = computed(() => chooser.value?.id === props.profileId)
 const artworkOptions = computed(() => auction.value?.artworks.map(artwork => ({
-  id: artwork.id, label: `${genres[artwork.genre]} · ${artwork.id}`,
+  id: artwork.id, label: `${artworkLabel(artwork.id)} · ${genres[artwork.genre]}`,
 })) ?? [])
 const choice = computed(() => {
   const goal = goalType.value

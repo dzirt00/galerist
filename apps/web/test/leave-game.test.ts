@@ -116,7 +116,7 @@ it('после сигнала показывает управление лобб
   expect(view.find('[aria-label="Управление лобби"]').exists()).toBe(true)
   expect(view.get('[aria-label="Состав комнаты"]').text()).toContain('boris')
   expect(view.get('[aria-label="Состав комнаты"]').text()).not.toContain('anna')
-  expect(view.get('[aria-label="Лобби"] h2').text()).toBe('Вы в комнате boris')
+  expect(view.get('[aria-label="Лобби"] h1').text()).toBe('Вы в комнате boris')
 })
 it('после потерянного ответа и отказа чтения позволяет повторить сохранённый выход', async () => {
   const view = await open()

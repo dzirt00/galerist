@@ -69,7 +69,7 @@ async function mountMember(id: string) {
 function failure(code: string, error: string) {
   return {data: null, error: {context: Response.json({code, error, gameId: fixture.gameId}, {status: 409})}}
 }
-function setup(viewer: string, target: string) {
+function setup(viewer: string) {
   return {data: {gameId: fixture.gameId, creatorId: fixture.owner, stateVersion: 0, projection: {
     phase: 'setup',
     players: roster.players.map(player => ({id: player.user_id, name: player.display_name, kind: 'human'})),
@@ -77,7 +77,10 @@ function setup(viewer: string, target: string) {
     setupStage: 'choosing_starting_locations',
     availableStartingLocationIds: ['LOC-ARTISTS_COLONY', 'LOC-MEDIA_CENTER'],
     activePlayerId: null,
-    privateGoals: {goalsByPlayer: {[viewer]: {curatorGoal: {id: target}, dealerGoal: {id: 'dealer'}}}},
+    privateGoals: {goalsByPlayer: {[viewer]: {
+      curatorGoal: {id: viewer === fixture.owner ? 'CURATOR-01' : 'CURATOR-02'},
+      dealerGoal: {id: viewer === fixture.owner ? 'DEALER-01' : 'DEALER-02'},
+    }}},
   }}, error: null}
 }
 
@@ -87,9 +90,9 @@ it('старт с двумя участниками при вместимост�
   const start = owner.wrapper.findAll('button').find(button => button.text() === 'Запустить партию')!
   expect(member.wrapper.text()).not.toContain('Запустить партию')
   expect(start.attributes('disabled')).toBeUndefined()
-  owner.invoke.mockResolvedValueOnce(setup(fixture.owner, 'цель анны'))
+  owner.invoke.mockResolvedValueOnce(setup(fixture.owner))
   member.invoke.mockResolvedValueOnce(failure('GAME_STARTED', 'Партия запущена.'))
-    .mockResolvedValueOnce(setup(fixture.member, 'цель бориса'))
+    .mockResolvedValueOnce(setup(fixture.member))
   await start.trigger('click')
   member.broadcast()
   await flushPromises()
@@ -100,10 +103,10 @@ it('старт с двумя участниками при вместимост�
     expect(client.wrapper.find('[aria-label="Подготовка партии"]').exists()).toBe(true)
     expect(client.remove).toHaveBeenCalledOnce()
   }
-  expect(owner.wrapper.text()).toContain('цель анны')
-  expect(owner.wrapper.text()).not.toContain('цель бориса')
-  expect(member.wrapper.text()).toContain('цель бориса')
-  expect(member.wrapper.text()).not.toContain('цель анны')
+  expect(owner.wrapper.get('[aria-label="Куратор"]').text()).toContain('Фотографии ×2')
+  expect(owner.wrapper.get('[aria-label="Куратор"]').text()).not.toContain('Скульптуры ×2')
+  expect(member.wrapper.get('[aria-label="Куратор"]').text()).toContain('Скульптуры ×2')
+  expect(member.wrapper.get('[aria-label="Куратор"]').text()).not.toContain('Фотографии ×2')
 })
 
 it('после закрытия комнаты обе сессии видят список и объяснение сервера', async () => {
@@ -140,7 +143,7 @@ it('два участника выбирают локации, подтверж�
   let remaining = locations
   const saved = new Map<string, {data: unknown, error: null}>()
   const view = (viewer: string) => {
-    const data = setup(viewer, viewer === fixture.owner ? 'цель анны' : 'цель бориса').data
+    const data = setup(viewer).data
     return {data: {...data, stateVersion: version, projection: {...data.projection, phase,
       currentStartingLocationPlayerId: chooser, availableStartingLocationIds: remaining,
       setupStage: chooser ? 'choosing_starting_locations' : 'complete',
@@ -200,7 +203,7 @@ it('два участника выбирают локации, подтверж�
   await signal(fixture.member, 3)
   expect(member.wrapper.text()).toContain('Версия партии 3')
   expect(member.wrapper.text()).toContain('Активный игрок: анна')
-  expect(member.wrapper.text()).not.toContain('цель анны')
+  expect(member.wrapper.get('[aria-label="Куратор"]').text()).not.toContain('Фотографии ×2')
 
   version = 4
   fixture.clients.get(fixture.member)!.status('SUBSCRIBED')
@@ -211,7 +214,7 @@ it('два участника выбирают локации, подтверж�
   const restored = await mountMember(fixture.member)
   expect(restored.wrapper.text()).toContain('Версия партии 4')
   expect(restored.wrapper.text()).toContain('Активный игрок: анна')
-  expect(restored.wrapper.text()).toContain('цель бориса')
+  expect(restored.wrapper.get('[aria-label="Куратор"]').text()).toContain('Скульптуры ×2')
   expect(restored.wrapper.text()).not.toContain('Лобби')
   expect(saved.size).toBe(3)
 
@@ -228,7 +231,7 @@ it('два участника выбирают локации, подтверж�
 
 it('показывает создателю выбор бота, затем разблокирует его собственные локации', async () => {
   const botId = '77777777-7777-4777-8777-777777777777'
-  const base = setup(fixture.owner, 'цель анны').data
+  const base = setup(fixture.owner).data
   let version = 0
   const view = () => ({data: {...base, stateVersion: version, projection: {...base.projection,
     currentStartingLocationPlayerId: version === 0 ? botId : version === 1 ? fixture.owner : null,

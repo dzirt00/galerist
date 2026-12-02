@@ -6,6 +6,7 @@ import { applyInfluenceGainToPlayer } from './influence-gain-award.js'
 import { calculateArtworkSaleValue } from './artwork-sale-value.js'
 import { applyFinalInfluenceScoringToGameState } from './final-influence-scoring-state.js'
 import { completeFinalScoring } from './final-scoring-completion.js'
+import { reputationTokenRewards } from './reputation-token-rewards.js'
 
 /**
  * Считает помощников игрока в игре для REP-009 и разрешения ничьей по SCORE-007.
@@ -121,30 +122,31 @@ function reputationReward(state: GameState, playerId: string, tokenId: string): 
   const collectors = board.gallery.visitors.filter(item => item.type === 'W').length
   const celebrities = board.gallery.visitors.filter(item => item.type === 'R').length
   const investors = board.gallery.visitors.filter(item => item.type === 'B').length
-  let count = 0, coins = 0, influence = 0
+  let count: number
   switch (tokenId) {
-    case 'REP-001': return { coins: Math.floor(player.influence / 3), influence: 0 }
-    case 'REP-002': count = collectors; coins = 3; influence = 1; break
-    case 'REP-003': count = celebrities; coins = 2; influence = 1; break
-    case 'REP-004': count = investors; coins = 2; influence = 1; break
-    case 'REP-005': count = board.gallery.visitors.length; coins = 1; break
-    case 'REP-006': count = Math.min(collectors, celebrities, investors); coins = 4; break
-    case 'REP-007': count = Object.keys(board.boardReputationTokens).length; coins = 2; influence = 1; break
-    case 'REP-008': count = state.internationalMarket.marketAssistants.filter(item => item.playerId === playerId && item.bid !== null).length; coins = 3; influence = 1; break
-    case 'REP-009': count = countAssistantsInPlay(state, playerId); coins = 1; influence = 1; break
-    case 'REP-010': count = state.artistMarket.slots.filter(item => item.promotionLevel >= 4).length; coins = 2; break
-    case 'REP-011': count = acquired.length; coins = 2; break
-    case 'REP-012': count = board.soldArtworkIds.length; coins = 3; influence = 1; break
-    case 'REP-013': count = exhibited.length; coins = 3; influence = 1; break
-    case 'REP-014': count = new Set(acquired.map(genreOf)).size; coins = 2; influence = 1; break
+    case 'REP-001': count = Math.floor(player.influence / reputationTokenRewards[tokenId].influencePerUnit); break
+    case 'REP-002': count = collectors; break
+    case 'REP-003': count = celebrities; break
+    case 'REP-004': count = investors; break
+    case 'REP-005': count = board.gallery.visitors.length; break
+    case 'REP-006': count = Math.min(collectors, celebrities, investors); break
+    case 'REP-007': count = Object.keys(board.boardReputationTokens).length; break
+    case 'REP-008': count = state.internationalMarket.marketAssistants.filter(item => item.playerId === playerId && item.bid !== null).length; break
+    case 'REP-009': count = countAssistantsInPlay(state, playerId); break
+    case 'REP-010': count = state.artistMarket.slots.filter(item => item.promotionLevel >= reputationTokenRewards[tokenId].minimumPromotionLevel).length; break
+    case 'REP-011': count = acquired.length; break
+    case 'REP-012': count = board.soldArtworkIds.length; break
+    case 'REP-013': count = exhibited.length; break
+    case 'REP-014': count = new Set(acquired.map(genreOf)).size; break
     case 'REP-015': case 'REP-016': case 'REP-017': case 'REP-018': {
-      const genre: ArtworkGenre = ({ 'REP-015': 'P', 'REP-016': 'A', 'REP-017': 'D', 'REP-018': 'S' } as const)[tokenId]
-      count = acquired.filter(id => genreOf(id) === genre).length; coins = 3; influence = 1; break
+      const { genre } = reputationTokenRewards[tokenId]
+      count = acquired.filter(id => genreOf(id) === genre).length; break
     }
-    case 'REP-019': count = state.artistMarket.slots.filter(item => item.isOpen && item.fame !== null && item.fame >= 15).length; coins = 2; influence = 1; break
-    case 'REP-020': count = exhibited.filter(item => item.isMasterpiece).length; coins = 4; influence = 2; break
+    case 'REP-019': count = state.artistMarket.slots.filter(item => item.isOpen && item.fame !== null && item.fame >= reputationTokenRewards[tokenId].minimumFame).length; break
+    case 'REP-020': count = exhibited.filter(item => item.isMasterpiece).length; break
     default: throw new Error('Unknown reputation token')
   }
+  const { coins, influence } = reputationTokenRewards[tokenId]
   return { coins: coins * count, influence: influence * count }
 }
 

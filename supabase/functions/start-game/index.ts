@@ -1,7 +1,9 @@
-import {createGame, restoreGameState} from '@galerist/game-engine'
+import {createGame, replacePlayerWithBot, restoreGameState} from '@galerist/game-engine'
 import type {SupabaseClient} from '@supabase/supabase-js'
+import {gameCancellationResponse} from '../_shared/game-cancellation.ts'
+import {processBots} from '../_shared/process-bots.ts'
 import {gameResponse, gameView} from '../_shared/game-response.ts'
-import {isGameJournal, isGameSnapshot} from '../_shared/game-validation.ts'
+import {isGameJournal, isGameSnapshot, isTurnTimeoutRequest} from '../_shared/game-validation.ts'
 import {jsonError, lobbyExpiredResponse, withAuthenticatedRequest} from '../_shared/http.ts'
 import {isGameIdRequest, isGameStartRoster, isSeatCount} from '../_shared/lobby-validation.ts'
 import {isRecord, isUUID} from '../_shared/validation.ts'
@@ -19,16 +21,42 @@ function startError(code: string, gameId: string): Response {
   return jsonError(500, failure)
 }
 
-async function loadGame(admin: SupabaseClient, gameId: string | null, viewerId: string) {
-  const {data, error} = await admin.rpc('get_game_snapshot', {p_game_id: gameId, p_user_id: viewerId})
+async function loadGame(admin: SupabaseClient, gameId: string | null, viewerId: string,
+  timeout?: {timeoutId: string, decision: string}) {
+  const args = {p_game_id: gameId, p_user_id: viewerId}
+  const {data, error} = await admin.rpc('game_timeout_request', {
+    ...args, ...(timeout && {p_timeout_id: timeout.timeoutId, p_decision: timeout.decision}),
+  })
   if (error) return jsonError(500, readFailure)
   if (data === null) return gameId === null ? gameResponse(null) : jsonError(404, 'Партия недоступна.')
+  const cancellation = gameCancellationResponse(data)
+  if (cancellation) return cancellation
   if (!isGameSnapshot(data)) return jsonError(500, readFailure)
+  const state = restoreGameState(data.snapshot)
+  if (data.turnTimeout?.mode === 'replacing') {
+    const replacement = replacePlayerWithBot(state, data.turnTimeout.playerId)
+    const result = await admin.rpc('replace_timed_out_player', {
+      p_game_id: state.id, p_timeout_id: data.turnTimeout.id, p_state_version: data.stateVersion, p_snapshot: replacement.state,
+    })
+    if (result.error) return jsonError(500, readFailure)
+    const updated = await admin.rpc('game_timeout_request', {...args, p_game_id: state.id})
+    if (updated.error || !isGameSnapshot(updated.data)) return gameCancellationResponse(updated.data) ?? jsonError(500, readFailure)
+    if (updated.data.turnTimeout) return projectGame(updated.data, gameId, viewerId)
+    return loadGame(admin, state.id, viewerId)
+  }
+  const game = !data.turnTimeout && await processBots(admin, data)
+    ? await admin.rpc('game_timeout_request', {...args, p_game_id: state.id}) : {data, error: null}
+  if (game.error || !isGameSnapshot(game.data)) return gameCancellationResponse(game.data) ?? jsonError(500, readFailure)
+  return projectGame(game.data, gameId, viewerId)
+}
+
+function projectGame(data: Parameters<typeof processBots>[1], gameId: string | null, viewerId: string) {
   const state = restoreGameState(data.snapshot)
   if (gameId !== null && state.id !== gameId) return jsonError(500, readFailure)
   const {journal, turnSubmitted} = data as Record<string, unknown>
   if (journal !== undefined && !isGameJournal(journal)) return jsonError(500, readFailure)
-  return gameResponse(gameView(state, data.stateVersion, data.creatorId, viewerId, [], turnSubmitted === true, journal, data.orderReveal, data.turnClock))
+  return gameResponse(gameView(state, data.stateVersion, data.creatorId, viewerId, [], turnSubmitted === true, journal,
+    data.orderReveal, data.turnClock, data.turnTimeout))
 }
 
 const start = withAuthenticatedRequest('POST', failure, async (request, {user, createAdminClient}) => {
@@ -37,6 +65,10 @@ const start = withAuthenticatedRequest('POST', failure, async (request, {user, c
   const gameId = body.gameId.toLowerCase()
   const admin = createAdminClient()
   if (admin instanceof Response) return admin
+  if (isRecord(body) && ('timeoutId' in body || 'decision' in body)) {
+    if (!isTurnTimeoutRequest(body)) return jsonError(400, 'Некорректное решение по таймеру.')
+    return loadGame(admin, gameId, user.id, body)
+  }
   const args = {p_game_id: gameId, p_user_id: user.id}
   const prepared = await admin.rpc('prepare_game_start', args)
   if (prepared.error) return startError(prepared.error.code, gameId)

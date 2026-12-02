@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="20 31 260 107" preserveAspectRatio="none">
+<defs><linearGradient id="gallery-wall" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#FFFCF0"/><stop offset="1" stop-color="#E8E7D6"/></linearGradient><pattern id="gallery-floor" width="22" height="14" patternUnits="userSpaceOnUse"><rect width="22" height="14" fill="#DFD9BE"/><path d="M0 0L11 7L22 0M0 7L11 14L22 7" fill="none" stroke="#F4EDDA" stroke-width=".7"/><path d="M11 0V7M0 7V14M22 7V14" stroke="#C9CEB7" stroke-width=".5"/></pattern></defs>
+<path d="M22 77L150 54L278 77L250 137H50Z" fill="#657261" opacity=".18"/>
+ <path d="M22 69L150 45L278 69L248 131H52Z" fill="url(#gallery-floor)" stroke="#BBBDA7"/>
+ <path d="M22 54L150 33L150 49L22 71Z" fill="url(#gallery-wall)" stroke="#C2C2AD"/>
+ <path d="M150 33L278 54L278 71L150 49Z" fill="#D4D7C5" stroke="#B2BAA7"/>
+ <path d="M22 54V107L52 131V72Z" fill="#D1D5C1" stroke="#B0B9A4"/>
+ <path d="M278 54V107L248 131V72Z" fill="url(#gallery-wall)" stroke="#C2C5B0"/>
+ <path d="M31 59V104L47 116V72Z" fill="#F1EBDD"/>
+ <path d="M269 59V104L253 116V72Z" fill="#F9F4E7"/>
+ <path d="M78 80L116 71L124 78L86 88Z" fill="#7A8572" opacity=".24"/>
+ <path d="M78 76L118 67V103L78 113Z" fill="url(#gallery-wall)" stroke="#B9BDA7"/>
+ <path d="M118 67L123 70V106L118 103Z" fill="#ADB7A0"/>
+ <path d="M182 68L222 77V113L182 103Z" fill="#F3EFDF" stroke="#BBC0AA"/>
+ <path d="M182 103L189 108L230 118L222 113Z" fill="#7A8572" opacity=".22"/>
+ <path d="M58 121H99M201 121H242" stroke="#B5BAA4" stroke-width="2"/>
+ <ellipse cx="150" cy="119" rx="39" ry="11" fill="#F0EBD7" opacity=".8"/>
+ <path d="M52 131H99M201 131H248" stroke="#93a28b" stroke-width="2"/>
+</svg>

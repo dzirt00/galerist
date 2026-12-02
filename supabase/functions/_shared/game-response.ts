@@ -1,7 +1,7 @@
 import {determineAvailableMarketColumns, getFinalAuctionChoice, projectEventsForViewer, projectGameForViewer} from '@galerist/game-engine'
 import {corsHeaders} from '@supabase/supabase-js/cors'
 import {applyEjectionOrderReveal, previewOrderReveal, type EjectionOrderReveal, type OrderReveal} from './order-reveal.ts'
-import type {TurnClock} from './game-validation.ts'
+import type {TurnClock, TurnTimeout} from './game-validation.ts'
 
 export function gameView(
   state: Parameters<typeof projectGameForViewer>[0], stateVersion: number, creatorId: string, viewerId: string,
@@ -10,6 +10,7 @@ export function gameView(
   journal?: readonly {stateVersion: number, events: readonly {type: string}[]}[],
   orderReveal?: OrderReveal | EjectionOrderReveal,
   turnClock?: TurnClock | null,
+  turnTimeout?: TurnTimeout,
 ) {
   const projection = projectGameForViewer(state, viewerId)
   const isEjectionReveal = orderReveal?.type === 'revealEjectionOrders'
@@ -29,6 +30,7 @@ export function gameView(
     events: projectEventsForViewer(events, state, viewerId),
     turnSubmitted,
     turnClock: turnClock ?? null,
+    ...(turnTimeout && {turnTimeout}),
     finalAuctionChoice: getFinalAuctionChoice(state),
     availableMarketColumns: determineAvailableMarketColumns(state, viewerId),
     ...(orderReveal && {orderReveal: {

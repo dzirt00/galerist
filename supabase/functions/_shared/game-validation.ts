@@ -44,12 +44,23 @@ const isGameSnapshotShape = isObject({
 })
 const isTurnClock = isObject({playerId: isUUID, deadlineAt: isIntegerInRange(1, Number.MAX_SAFE_INTEGER)})
 export type TurnClock = typeof isTurnClock extends Validator<infer T> ? T : never
+const isTurnTimeoutVote = isOneOf(['cancel', 'replace'])
+export const isTurnTimeoutRequest = isObject({
+  gameId: isUUID, timeoutId: isUUID, decision: isOneOf(['resume', 'cancel', 'replace']),
+})
+const isTurnTimeout = isObject({
+  id: isUUID, playerId: isUUID, mode: isOneOf(['resume', 'vote', 'replacing']), canVote: isBoolean,
+  eligibleCount: isIntegerInRange(0, 3), cancelVotes: isIntegerInRange(0, 3), replaceVotes: isIntegerInRange(0, 3),
+  vote: (value: unknown) => value === null || isTurnTimeoutVote(value),
+})
+export type TurnTimeout = typeof isTurnTimeout extends Validator<infer T> ? T : never
 type Snapshot = {snapshot: Record<string, unknown>, stateVersion: number, creatorId: string, turnSubmitted?: boolean,
-  orderReveal?: OrderReveal | EjectionOrderReveal, turnClock?: TurnClock | null}
+  orderReveal?: OrderReveal | EjectionOrderReveal, turnClock?: TurnClock | null, turnTimeout?: TurnTimeout}
 export const isGameSnapshot = (value: unknown): value is Snapshot =>
   isRecord(value) && (value.turnSubmitted === undefined || isBoolean(value.turnSubmitted)) &&
   (value.orderReveal === undefined || isRevealOrders(value.orderReveal) || isRevealEjectionOrders(value.orderReveal)) &&
   (value.turnClock === undefined || value.turnClock === null || isTurnClock(value.turnClock)) &&
+  (value.turnTimeout === undefined || isTurnTimeout(value.turnTimeout)) &&
   isGameSnapshotShape(value)
 
 // These JSON events are written only by trusted server transitions.

@@ -105,6 +105,12 @@ const isGameViewShape = isObject({
     privateGoals: isObject({goalsByPlayer: isRecord}),
   }),
 })
+const isTurnTimeoutVote = isOneOf(['cancel', 'replace'])
+const isTurnTimeout = isObject({
+  id: isUUID, playerId: isUUID, mode: isOneOf(['resume', 'vote', 'replacing']), canVote: isBoolean,
+  eligibleCount: isIntegerInRange(0, 3), cancelVotes: isIntegerInRange(0, 3), replaceVotes: isIntegerInRange(0, 3),
+  vote: (value: unknown) => value === null || isTurnTimeoutVote(value),
+})
 
 export function readGameView(data: unknown, gameId: string | null, viewerId: string) {
   if (!isGameViewShape(data) || (gameId !== null && data.gameId !== gameId)) return null
@@ -115,19 +121,21 @@ export function readGameView(data: unknown, gameId: string | null, viewerId: str
     !isSeatCount(players.length) || !players.some(player => player.id === viewerId && player.kind === 'human') ||
     !players.some(player => player.id === data.creatorId && player.kind === 'human') ||
     (activePlayerId !== null && !players.some(player => player.id === activePlayerId))) return null
-  const {events, journal, turnSubmitted, availableMarketColumns, orderReveal, turnClock, finalAuctionChoice} = data as Record<string, unknown>
+  const {events, journal, turnSubmitted, availableMarketColumns, orderReveal, turnClock, turnTimeout, finalAuctionChoice} = data as Record<string, unknown>
   if ((events !== undefined && !isGameEvents(events)) || (journal !== undefined && !isGameJournal(journal)) ||
     (turnSubmitted !== undefined && !isBoolean(turnSubmitted)) ||
     (availableMarketColumns !== undefined && !isAvailableMarketColumns(availableMarketColumns)) ||
     (orderReveal !== undefined && !isOrderRevealView(orderReveal)) ||
     (turnClock !== undefined && !isTurnClock(turnClock)) ||
+    (turnTimeout !== undefined && !isTurnTimeout(turnTimeout)) ||
     (finalAuctionChoice !== undefined && !isFinalAuctionChoice(finalAuctionChoice))) return null
   const isParticipant = (id: string) => players.some(player => player.id === id)
   if ((turnClock && (!isParticipant(turnClock.playerId) || !['regular_play', 'ending_current_round', 'final_round'].includes(phase))) ||
+    (turnTimeout && turnTimeout.playerId !== turnClock?.playerId) ||
     (finalAuctionChoice && (!isParticipant(finalAuctionChoice.playerId) || phase !== 'final_scoring' || !finalAuctionChoice.artworks.length))) return null
   const view = {gameId: data.gameId, stateVersion: data.stateVersion, creatorId: data.creatorId, players, goals, activePlayerId,
     events: events ?? [], journal, turnSubmitted: turnSubmitted === true, availableMarketColumns: availableMarketColumns ?? [], orderReveal,
-    turnClock: turnClock ?? null, finalAuctionChoice: finalAuctionChoice ?? null}
+    turnClock: turnClock ?? null, turnTimeout, finalAuctionChoice: finalAuctionChoice ?? null}
   if (phase !== 'setup') {
     const projection: unknown = data.projection
     const board = isPlayingProjection(projection) ? projection : null

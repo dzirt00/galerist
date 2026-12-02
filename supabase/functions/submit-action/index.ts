@@ -1,6 +1,7 @@
 import {advanceFinalScoring, advanceTurn, applyEjectionLocationAction, applyEjectionOrderReward, applyEjectionVisitorMovement,
   applyTurn, chooseBotStartingLocation, chooseStartingLocation, declineEjectionOpportunity, getFinalAuctionChoice,
   resolveStartingReputation, restoreGameState, startGame} from '@galerist/game-engine'
+import {gameCancellationResponse} from '../_shared/game-cancellation.ts'
 import {gameResponse, gameView} from '../_shared/game-response.ts'
 import {isActionEvents, isGameJournal, isGameSnapshot, isSubmitActionRequest} from '../_shared/game-validation.ts'
 import {jsonError, withAuthenticatedRequest} from '../_shared/http.ts'
@@ -155,6 +156,8 @@ Deno.serve(withAuthenticatedRequest('POST', failure, async (request, {user, crea
 }))
 
 function actionResponse(data: unknown, gameId: string, viewerId: string) {
+  const cancellation = gameCancellationResponse(data)
+  if (cancellation) return cancellation
   if (!isRecord(data)) return jsonError(500, failure)
   const {outcome, events} = data
   if (outcome === 'unavailable') return jsonError(404, 'Партия недоступна.')
@@ -164,6 +167,11 @@ function actionResponse(data: unknown, gameId: string, viewerId: string) {
   if (!isGameSnapshot(data)) return jsonError(500, failure)
   const state = restoreGameState(data.snapshot)
   if (state.id !== gameId) return jsonError(500, failure)
+  if (outcome === 'turn_timeout') {
+    return turnError(409, 'Время хода истекло. Откройте решение по таймеру.',
+      gameView(state, data.stateVersion, data.creatorId, viewerId, [], data.turnSubmitted === true,
+        undefined, data.orderReveal, data.turnClock, data.turnTimeout))
+  }
   if (outcome === 'version_conflict') {
     const journal = 'journal' in data && isGameJournal(data.journal) ? data.journal : undefined
     const game = gameView(state, data.stateVersion, data.creatorId, viewerId, [], data.turnSubmitted === true, journal, data.orderReveal, data.turnClock)

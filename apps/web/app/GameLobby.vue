@@ -509,10 +509,13 @@ const editChangeSeatCount = async () => {
 </script>
 
 <template>
-  <p v-if="message" role="alert">{{ message }}</p>
-  <section v-if="joinedGame" aria-label="Лобби">
-    <h2>Вы в комнате {{ nameCreatorRoom }}</h2>
-    <section aria-label="Сведения о комнате">
+  <p v-if="message" class="account-notice" role="alert">{{ message }}</p>
+  <section v-if="joinedGame" class="account-lobby" aria-label="Лобби">
+    <header class="account-card__intro">
+      <p class="account-kicker">Игровое лобби</p>
+      <h1>Вы в комнате {{ nameCreatorRoom }}</h1>
+    </header>
+    <section class="account-room__meta account-lobby__facts" aria-label="Сведения о комнате">
       <p>Всего мест: {{ joinedGame.seat_count }}</p>
       <p>Занято: {{ joinedGame.occupiedSeatCount }}</p>
       <p>Свободно: {{ freeSeatCount }}</p>
@@ -520,30 +523,29 @@ const editChangeSeatCount = async () => {
       <p>Пароль: {{ passwordLabel }}</p>
     </section>
 
-    <section aria-label="Действия участника">
-      <button type="button" :disabled="isReadyDisabled" @click="toggleReady">{{ readyButtonLabel }}</button>
-      <p>{{ readinessLabel }}</p>
-      <div v-if="hasPlayerList" role="group" aria-label="Состав комнаты">
-        <p v-for="player of playerRows" :key="player.seat_id">
-          <span>{{ player.display_name }}</span>
-          <span>{{ player.readinessLabel }}</span>
-          <span><button type="button"
-                        :disabled="player.buttonDisabled"
-                        @click="removeBot(player.seat_id)">
-            Исключить</button></span>
+    <section class="account-lobby__section" aria-label="Действия участника">
+      <h2>Участники</h2>
+      <div class="account-actions">
+        <button type="button" :disabled="isReadyDisabled" @click="toggleReady">{{ readyButtonLabel }}</button>
+        <button type="button" :disabled="isBusy" @click="refreshGame">{{ refreshLabel }}</button>
+        <button type="button" :disabled="isLeaveDisabled" @click="leaveGame">Выйти из комнаты</button>
+      </div>
+      <p class="account-notice">{{ readinessLabel }}</p>
+      <div v-if="hasPlayerList" class="account-roster" role="group" aria-label="Состав комнаты">
+        <p v-for="player of playerRows" :key="player.seat_id" class="account-roster__row">
+          <span class="account-roster__name">{{ player.display_name }}</span>
+          <span :class="{'account-ready': player.isReady}">{{ player.readinessLabel }}</span>
+          <button type="button" :disabled="player.buttonDisabled" @click="removeBot(player.seat_id)">
+            Исключить
+          </button>
         </p>
       </div>
-      <button type="button" :disabled="isBusy" @click="refreshGame">
-        {{ refreshLabel }}
-      </button>
-      <button type="button" :disabled="isLeaveDisabled" @click="leaveGame">
-        Выйти из комнаты
-      </button>
     </section>
 
-    <section v-if="isCanEditLobby" aria-label="Управление лобби">
-      <form aria-label="Настройки лобби" novalidate @submit.prevent="editChangeSeatCount">
-        <div>
+    <section v-if="isCanEditLobby" class="account-lobby__section" aria-label="Управление лобби">
+      <h2>Настройки комнаты</h2>
+      <form class="account-settings" aria-label="Настройки лобби" novalidate @submit.prevent="editChangeSeatCount">
+        <div class="account-field">
           <label for="lobby-seat-count">Количество игроков</label>
           <select id="lobby-seat-count" v-model="changeSeatCount" :disabled="areSettingsDisabled" required>
             <option :value="2">2 игрока</option>
@@ -551,7 +553,7 @@ const editChangeSeatCount = async () => {
             <option :value="4">4 игрока</option>
           </select>
         </div>
-        <div>
+        <div class="account-field">
           <label for="lobby-turn-duration">Количество минут на ход игрока</label>
           <select id="lobby-turn-duration" v-model="turnDurationMinutes" :disabled="areSettingsDisabled">
             <option v-for="minutes in 10" :key="minutes" :value="minutes">{{ minutes }}</option>
@@ -559,9 +561,13 @@ const editChangeSeatCount = async () => {
         </div>
         <button type="submit" :disabled="areSettingsDisabled">Изменить</button>
       </form>
-      <button type="button" :disabled="areSettingsDisabled" @click="addBot">Добавить бота</button>
-      <button type="button" :disabled="isStartDisabled" @click="startGame">Запустить партию</button>
+      <div class="account-actions">
+        <button type="button" :disabled="areSettingsDisabled" @click="addBot">Добавить бота</button>
+        <button class="account-button--primary" type="button" :disabled="isStartDisabled" @click="startGame">
+          Запустить партию
+        </button>
+      </div>
     </section>
+    <p class="account-notice" role="status">{{ isReadyToGame }}</p>
   </section>
-  <p>{{ isReadyToGame }}</p>
 </template>

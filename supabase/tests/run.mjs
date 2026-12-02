@@ -8,6 +8,7 @@ import { testLeaveGameConcurrency } from './leave-game.mjs'
 import { testRemoveBotConcurrency } from './remove-bot.mjs'
 import { testLobbyLifecycleConcurrency } from './lobby-lifecycle.mjs'
 import { testGameActionsConcurrency } from './game-actions.mjs'
+import { testGameResilience } from './game-resilience.mjs'
 
 const testRoot = new URL('./', import.meta.url)
 const migrationRoot = new URL('../migrations/', import.meta.url)
@@ -273,6 +274,10 @@ try {
     execute: (input) => docker(['exec', '-i', containerId, ...psqlArgs], { input }),
   })
   await testGameActionsConcurrency({
+    concurrentSql,
+    execute: (input) => docker(['exec', '-i', containerId, ...psqlArgs], { input }),
+  })
+  await testGameResilience({
     concurrentSql,
     execute: (input) => docker(['exec', '-i', containerId, ...psqlArgs], { input }),
   })

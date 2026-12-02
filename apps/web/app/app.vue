@@ -8,7 +8,7 @@ import GameList from './GameList.vue'
 import type {GameListItem} from './types/lobby'
 import GameLobby from './GameLobby.vue'
 import GameSession from './GameSession.vue'
-import {getFunctionErrorMessage} from './utils/api-errors'
+import {getFunctionError, getFunctionErrorMessage, isGameEndedError} from './utils/api-errors'
 import {isGameListItem, readGameView, type GameView} from './utils/lobby-validation'
 import {isUUID} from './utils/validation'
 
@@ -23,6 +23,7 @@ const lobbyMessage = ref('')
 const isCreateFormOpen = ref(false)
 const lobbyRestore = ref<'idle' | 'loading' | 'done' | 'error'>('idle')
 const lobbyRestoreMessage = ref('')
+const hasMounted = ref(false)
 const restoreFallback = 'Не удалось восстановить лобби. Попробуйте ещё раз.'
 const {$supabase} = useNuxtApp()
 let restoreRequest = 0
@@ -36,13 +37,18 @@ const {
   isSigningOut,
   signOut,
 } = useProfile()
-const showSignIn = computed(() => !profile.value && !isLoadingProfile.value && !hasProfileError.value)
+const isCheckingProfile = computed(() => !hasMounted.value || isLoadingProfile.value)
+const showSignIn = computed(() => !profile.value && !isCheckingProfile.value && !hasProfileError.value)
 const isRestoringLobby = computed(() => lobbyRestore.value === 'loading')
 const canRetryLobbyRestore = computed(() => lobbyRestore.value === 'error')
 const showLobbyListActions = computed(() => lobbyRestore.value === 'done' &&
   createdGame.value === null && gameSession.value === null)
 const showCreateGame = computed(() => showLobbyListActions.value && isCreateFormOpen.value)
 const showCreateButton = computed(() => showLobbyListActions.value && !isCreateFormOpen.value)
+const profileInitial = computed(() => Array.from(profile.value?.display_name?.trim() ?? '')[0]?.toLocaleUpperCase('ru') ?? '')
+const showAccountScene = computed(() => gameSession.value === null)
+const isGuest = computed(() => profile.value === null)
+const statusMessage = computed(() => profile.value && profileMessage.value === 'Профиль загружен' ? '' : profileMessage.value)
 
 const openCreateForm = () => {
   if (showCreateButton.value) isCreateFormOpen.value = true
@@ -68,6 +74,13 @@ const openGameSession = (view: GameView) => {
   if (createdGame.value?.id !== view.gameId) return
   closeLobby()
   gameSession.value = view
+}
+const closeGameSession = (message: string) => {
+  gameSession.value = null
+  lobbyMessage.value = message
+  const url = new URL(window.location.href)
+  url.searchParams.delete('gameId')
+  window.history.replaceState(window.history.state, '', url)
 }
 const editState = (changeData: ChangeData) => {
   if (createdGame.value === null) return
@@ -135,9 +148,14 @@ const restoreLobby = async () => {
     const result = await $supabase.functions.invoke(gameEndpoint, {method: 'GET'})
     if (!isCurrent()) return
     if (result.error) {
-      const message = await getFunctionErrorMessage(result.error, 'Не удалось восстановить партию. Попробуйте ещё раз.')
+      const failure = await getFunctionError(result.error, 'Не удалось восстановить партию. Попробуйте ещё раз.')
       if (!isCurrent()) return
-      lobbyRestoreMessage.value = message
+      if (isGameEndedError(failure)) {
+        closeGameSession(failure.message)
+        lobbyRestore.value = 'done'
+        return
+      }
+      lobbyRestoreMessage.value = failure.message
       lobbyRestore.value = 'error'
       return
     }
@@ -159,6 +177,7 @@ const restoreLobby = async () => {
 }
 
 onMounted(() => {
+  hasMounted.value = true
   watch(() => profile.value?.id, (profileId) => {
     restoreRequest++
     createdGame.value = null
@@ -174,54 +193,93 @@ onUnmounted(() => { restoreRequest++ })
 </script>
 
 <template>
-  <SignInForm
-    v-if="showSignIn"
-    @submit="clearProfileMessage"
-  />
-  <p v-if="profileMessage" role="status">{{ profileMessage }}</p>
+  <div class="account-shell">
+    <header v-if="showAccountScene" class="account-topbar" :class="{'account-topbar--guest': isGuest}">
+      <div class="account-brand">
+        <span class="account-brand__mark" aria-hidden="true"><span>Г</span></span>
+        <strong>Галерист</strong>
+      </div>
+      <section v-if="profile" class="account-profile" aria-label="Мой профиль">
+        <span class="account-profile__avatar" aria-hidden="true">{{ profileInitial }}</span>
+        <div class="account-profile__name">
+          <span>Мой профиль</span>
+          <strong>{{ profile.display_name }}</strong>
+        </div>
+      </section>
+      <button v-if="profile" class="account-button account-signout" type="button" :disabled="isSigningOut" @click="signOut">
+        Выйти из аккаунта
+      </button>
+    </header>
 
-  <section v-if="profile">
-    <h2>Мой профиль</h2>
-    <p>{{ profile.display_name }}</p>
-    <button type="button" :disabled="isSigningOut" @click="signOut">Выйти из аккаунта</button>
-    <p v-if="lobbyMessage" role="status">{{ lobbyMessage }}</p>
-
-    <CreateGameForm
-      v-if="showCreateGame"
-      @game-created="openLobby"
-      @lobby-returned="openLobby"
-      @cancel="closeCreateForm"
-    />
-    <button v-if="showCreateButton" type="button" @click="openCreateForm">Создать комнату</button>
-    <GameList
-      v-if="showLobbyListActions"
-      @lobby-returned="openLobby"
-      @game-joined="openLobby"
-    />
-    <GameLobby
-      v-if="createdGame"
-      :key="createdGame.id"
-      :profile-id="profile.id"
-      :joined-game="createdGame"
-      @change-data="editState"
-      @occupied-seat-count-change="updateOccupiedSeatCount"
-      @leave-room="closeLobby"
-      @game-started="openGameSession"
-    />
-    <GameSession v-if="gameSession" :key="gameSession.gameId" :initial-game="gameSession" :profile-id="profile.id" />
-  </section>
-  <p v-if="isLoadingProfile">Загружаем профиль…</p>
-  <button
-    v-if="hasProfileError"
-    type="button"
-    :disabled="isLoadingProfile"
-    @click="loadProfile()"
-  >
-    Повторить загрузку
-  </button>
-  <p v-if="isRestoringLobby" role="status">Проверяем открытое лобби…</p>
-  <div v-if="canRetryLobbyRestore">
-    <p role="alert">{{ lobbyRestoreMessage }}</p>
-    <button type="button" @click="restoreLobby">Повторить проверку лобби</button>
+    <main v-if="showAccountScene" class="account-scene">
+      <div v-if="isGuest" class="account-card account-card--auth">
+        <div v-if="isCheckingProfile" class="account-state">
+          <h1>Личный кабинет</h1>
+          <p role="status"><span class="account-spinner" aria-hidden="true" /> Загружаем профиль…</p>
+        </div>
+        <div v-else-if="hasProfileError" class="account-state">
+          <h1>Не удалось открыть кабинет</h1>
+          <p role="status">{{ statusMessage }}</p>
+          <button class="account-button--primary" type="button" @click="loadProfile">Повторить загрузку</button>
+        </div>
+        <template v-else>
+          <p v-if="statusMessage" class="account-auth-message" role="status">{{ statusMessage }}</p>
+          <SignInForm v-if="showSignIn" @submit="clearProfileMessage" />
+        </template>
+      </div>
+      <div v-else-if="profile" class="account-card">
+        <p v-if="lobbyMessage" class="account-notice" role="status">{{ lobbyMessage }}</p>
+        <p v-if="statusMessage" class="account-notice" role="status">{{ statusMessage }}</p>
+        <header v-if="showLobbyListActions" class="account-card__intro">
+          <p class="account-kicker">Личный кабинет</p>
+          <h1>Игровые комнаты</h1>
+          <button v-if="showCreateButton" class="account-button account-button--primary" type="button" @click="openCreateForm">
+            Создать комнату
+          </button>
+        </header>
+        <section v-if="showCreateGame" class="account-create" aria-labelledby="create-room-title">
+          <h2 id="create-room-title">Новая комната</h2>
+          <CreateGameForm
+            @game-created="openLobby"
+            @lobby-returned="openLobby"
+            @cancel="closeCreateForm"
+          />
+        </section>
+        <GameList
+          v-if="showLobbyListActions"
+          @lobby-returned="openLobby"
+          @game-joined="openLobby"
+        />
+        <GameLobby
+          v-if="createdGame"
+          :key="createdGame.id"
+          :profile-id="profile.id"
+          :joined-game="createdGame"
+          @change-data="editState"
+          @occupied-seat-count-change="updateOccupiedSeatCount"
+          @leave-room="closeLobby"
+          @game-started="openGameSession"
+        />
+        <div v-if="isRestoringLobby" class="account-state">
+          <h1>Игровые комнаты</h1>
+          <p role="status"><span class="account-spinner" aria-hidden="true" /> Проверяем открытое лобби…</p>
+        </div>
+        <div v-if="canRetryLobbyRestore" class="account-state">
+          <h1>Игровые комнаты</h1>
+          <p role="alert">{{ lobbyRestoreMessage }}</p>
+          <button class="account-button" type="button" @click="restoreLobby">Повторить проверку лобби</button>
+        </div>
+      </div>
+    </main>
+    <template v-else-if="profile">
+      <p v-if="statusMessage" class="account-game-message" role="status">{{ statusMessage }}</p>
+      <GameSession v-if="gameSession" :key="gameSession.gameId" :initial-game="gameSession" :profile-id="profile.id" @cancelled="closeGameSession">
+        <template #account>
+          <button type="button" :disabled="isSigningOut" @click="signOut">Выйти из аккаунта</button>
+        </template>
+      </GameSession>
+    </template>
   </div>
 </template>
+
+<style src="./assets/account.css"></style>

@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <symbol id="digital" viewBox="0 0 30 30">
+    <g transform="translate(15 15) scale(1.000) translate(-12 -13)" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L22 8V18L12 24L2 18V8ZM2 8L12 14L22 8M12 14V24M12 2V14M2 18L12 14L22 18"/></g>
+  </symbol>
+  <symbol id="photo" viewBox="0 0 30 30">
+    <g transform="translate(15 15) scale(1.100) translate(-13 -12.5)" fill="none" stroke="currentColor" stroke-width="1.636" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7H8L10 3H17L19 7H23V22H3Z"/><circle cx="13" cy="14" r="5"/><path d="M5 10H7"/></g>
+  </symbol>
+  <symbol id="sculpture" viewBox="0 0 30 30">
+    <g transform="translate(15 15) scale(1.100) translate(-12.5 -13)" fill="none" stroke="currentColor" stroke-width="1.636" stroke-linecap="round" stroke-linejoin="round"><path d="M7 23H20V20H7ZM9 20V16L5 11L8 5L12 3L17 7L20 14L16 17V20M8 5L13 9L17 7M13 9L11 15L16 17"/></g>
+  </symbol>
+  <symbol id="painting" viewBox="0 0 30 30">
+    <g transform="translate(15 15) scale(1.000) translate(-13 -13)" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2C4 2 1 8 2 14C3 20 11 24 15 22C18 20 11 17 15 14C18 11 25 17 24 9C23 4 18 2 13 2Z"/><circle cx="8" cy="8" r="1"/><circle cx="14" cy="6" r="1"/><circle cx="6" cy="14" r="1"/><path d="M17 20L24 24"/></g>
+  </symbol>
+  <symbol id="star" viewBox="0 0 30 30">
+    <g transform="translate(15 15) scale(1.000) translate(-13 -13)" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L16 9L24 10L18 16L20 24L13 20L6 24L8 16L2 10L10 9Z"/></g>
+  </symbol>
+  <symbol id="hammer" viewBox="0 0 30 30">
+    <g transform="translate(15 15) scale(0.957) translate(-12 -12.5)" fill="none" stroke="currentColor" stroke-width="1.882" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4L9 1L17 11L12 15ZM12 12L22 23M2 24H12M3 21H11V24"/></g>
+  </symbol>
+  <symbol id="influence" viewBox="0 0 30 30">
+    <g transform="translate(15 15) scale(0.846) translate(-11 -10)" fill="none" stroke="currentColor" stroke-width="2.127" stroke-linecap="round" stroke-linejoin="round"><circle cx="13" cy="10" r="3"/><path d="M7 16C1 9 6 1 13 1C20 1 25 9 19 16M9 13L7 23H19L17 13M5 19C-4 8 3 -3 13 -3"/></g>
+  </symbol>
+  <symbol id="money" viewBox="0 0 30 30">
+    <g transform="translate(15 15) scale(1.000) translate(-13 -13)" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round"><circle cx="13" cy="13" r="11"/><path d="M17 7H10C6 7 6 12 11 13L15 14C20 16 17 20 10 19M13 4V22"/></g>
+  </symbol>
+  <symbol id="ticket" viewBox="0 0 30 30">
+    <g transform="translate(15 15) scale(1.000) translate(-13 -13)" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5H24V10C18 10 18 16 24 16V21H2V16C8 16 8 10 2 10ZM10 5V21M16 5V21"/></g>
+  </symbol>
+  <symbol id="staff" viewBox="0 0 30 30">
+    <g transform="translate(15 15) scale(1.000) translate(-13 -13)" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round"><circle cx="13" cy="5" r="3"/><path d="M8 10H18L22 17L18 19L16 15V24H10V15L8 19L4 17Z"/></g>
+  </symbol>
+  <symbol id="visitors" viewBox="0 0 30 30">
+    <g transform="translate(15 15) scale(1.000) translate(-13 -12.5)" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="6" r="3"/><circle cx="19" cy="6" r="3"/><path d="M2 22V14Q7 8 12 14V22ZM14 22V14Q19 8 24 14V22"/></g>
+  </symbol>
+  <symbol id="gallery" viewBox="0 0 30 30">
+    <g transform="translate(15 15) scale(1.000) translate(-13 -12)" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round"><path d="M2 23V7L13 1L24 7V23ZM6 10H20V19H6ZM10 23V19M16 23V19"/></g>
+  </symbol>
+  <symbol id="order" viewBox="0 0 30 30">
+    <g transform="translate(15 15) scale(1.000) translate(-12.5 -13)" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5H23V24H5ZM2 20V2H20M9 10H19M9 14H19M9 18H16"/></g>
+  </symbol>
+  <symbol id="media" viewBox="0 0 30 30">
+    <g transform="translate(15 15) scale(0.917) translate(-15 -13.5)" fill="none" stroke="currentColor" stroke-width="1.964" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9H9L21 3V22L9 16H3ZM9 16L12 24H7L5 16M24 8L27 6M24 17L27 19"/></g>
+  </symbol>
+  <symbol id="sale" viewBox="0 0 30 30">
+    <g transform="translate(15 15) scale(1.000) translate(-13 -13)" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8L8 5L13 8L18 5L24 8L21 18L17 21L11 19L7 21L2 16ZM8 10L13 8L17 12L14 15L10 13M14 15L19 19M10 17L14 20"/></g>
+  </symbol>
+  <symbol id="visitor" viewBox="-21 -23 42 46"><path d="M-5 -8Q-10 -20 0 -20Q10 -20 5 -8L15 -2L18 7L9 9L7 4L9 20H2L0 12L-2 20H-9L-7 4L-10 9L-18 7L-15 -2Z" fill="currentColor" stroke="#62503e" stroke-width="1.4"/></symbol>
+  <symbol id="gallerist" viewBox="0 0 30 30"><circle cx="15" cy="5" r="3" fill="currentColor"/><path d="M12 9h6c0 7 3 12 6 16-5 3-13 3-18 0 3-4 6-9 6-16Z" fill="currentColor"/></symbol>
+</svg>

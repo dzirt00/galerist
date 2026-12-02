@@ -1,9 +1,22 @@
 import {setupComponentCatalog as catalog} from '@galerist/game-engine'
 import {startingLocationLabels, type StartingLocationId} from './lobby-validation'
+import {artistNames, artworkNames} from './component-names'
+import {reputationDetails} from './scoring-labels'
 
 export const genres = {D: 'Цифровое искусство', A: 'Живопись', S: 'Скульптура', P: 'Фотография'}
 export const visitors = {W: 'Коллекционер', B: 'Инвестор', R: 'Знаменитость'}
 export const ticketColors = {W: 'Белый', B: 'Коричневый', R: 'Розовый'}
+export const rewardIcons: Record<string, string> = {
+  COINS: 'money', INFLUENCE: 'influence', 'FAME-C': 'star', 'HIRE-FREE': 'staff', 'ORDER-ACTION': 'order',
+  'TICKET-ANY': 'ticket', 'TICKET-DIFF2': 'ticket', 'TICKET-B': 'ticket', 'TICKET-R': 'ticket',
+  'VISITOR-ANY': 'visitors', 'VISITOR-BR': 'visitors', 'VISITOR-BAG': 'visitors',
+}
+export const rewardText: Record<string, string> = {
+  COINS: 'Монеты', INFLUENCE: 'Влияние', 'FAME-C': 'Известность художника', 'HIRE-FREE': 'Бесплатный наём помощника',
+  'ORDER-ACTION': 'Действие заказа', 'TICKET-ANY': 'Билет любого цвета', 'TICKET-DIFF2': 'Два билета разных цветов',
+  'TICKET-B': 'Коричневый билет', 'TICKET-R': 'Розовый билет',
+  'VISITOR-ANY': 'Любой посетитель', 'VISITOR-BR': 'Инвестор или знаменитость', 'VISITOR-BAG': 'Посетитель из мешочка',
+}
 const eventLabels: Record<string, string> = {
   StartingLocationChosen: 'Выбрана стартовая локация',
   GameStarted: 'Игра началась',
@@ -68,12 +81,33 @@ export function locationLabel(id: string) {
 
 export function artistLabel(id: string) {
   const artist = catalog.artists.find(item => item.id === id)
-  return artist ? `${genres[artist.genre]} · ${id}` : id
+  const name = artistName(id)
+  return artist ? `${name} · ${genres[artist.genre]}` : name
+}
+
+export function artistName(id: string) {
+  return artistNames[id] ?? 'Художник'
+}
+
+export function artworkLabel(id: string) {
+  return artworkNames[id] ? `«${artworkNames[id]}»` : 'Произведение'
+}
+
+const orderGenres = {D: 'Цифровая работа', A: 'Картина', S: 'Скульптура', P: 'Фотография'}
+const orderRewards: Readonly<Record<string, string>> = {
+  'ORDER-ACTION': 'Новый заказ',
+  'HIRE-FREE': 'Бесплатный наём',
+}
+
+export function orderCardDisplay(id: string) {
+  const order = catalog.orders.find(item => item.id === id)
+  if (!order) return undefined
+  const rewardLabel = orderRewards[order.reward] ?? rewardText[order.reward] ?? 'Награда'
+  return {...order, label: `${orderGenres[order.genre]} · ${rewardLabel}`}
 }
 
 export function orderLabel(id: string) {
-  const order = catalog.orders.find(item => item.id === id)
-  return order ? `${genres[order.genre]} · ${id}` : id
+  return orderCardDisplay(id)?.label ?? 'Заказ'
 }
 
 export function journalLabel(event: {type: string}) {
@@ -81,7 +115,12 @@ export function journalLabel(event: {type: string}) {
   if (event.type === 'OrderRewardSideSelected' && 'orderRewardSide' in event) {
     return `${label} · ${event.orderRewardSide === 'coins' ? 'Монеты' : 'Влияние'}`
   }
+  if ('artworkId' in event && typeof event.artworkId === 'string') return `${label} · ${artworkLabel(event.artworkId)}`
   if ('artistId' in event && typeof event.artistId === 'string') return `${label} · ${artistLabel(event.artistId)}`
+  if ('tokenId' in event && typeof event.tokenId === 'string') {
+    const token = reputationDetails(event.tokenId)
+    if (token) return `${label} · ${token.name}`
+  }
   if ('locationId' in event && typeof event.locationId === 'string') return `${label} · ${locationLabel(event.locationId)}`
   if ('to' in event && typeof event.to === 'string' && /^LOC-/.test(event.to)) return `${label} · ${locationLabel(event.to)}`
   if ('orderId' in event && typeof event.orderId === 'string') return `${label} · ${orderLabel(event.orderId)}`

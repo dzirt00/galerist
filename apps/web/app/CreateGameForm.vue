@@ -117,8 +117,8 @@ const createGame = async () => {
     <p>Наличие пароля {{ resCreateGame.hasPassword }}</p>
   </div>
   <div v-else>
-    <form @submit.prevent="createGame">
-      <div>
+    <form class="account-settings" @submit.prevent="createGame">
+      <div class="account-field">
         <label for="countPlayers">Количество игроков от 2 до 4</label>
         <input
           id="countPlayers"
@@ -131,13 +131,13 @@ const createGame = async () => {
           required
         >
       </div>
-      <div>
+      <div class="account-field">
         <label for="create-turn-duration">Количество минут на ход игрока</label>
         <select id="create-turn-duration" v-model="turnDurationMinutes" :disabled="areFieldsDisabled">
           <option v-for="minutes in 10" :key="minutes" :value="minutes">{{ minutes }}</option>
         </select>
       </div>
-      <div>
+      <div class="account-field">
         <label for="password">Пароль (Необязательно)</label>
         <input
           id="password"
@@ -148,6 +148,7 @@ const createGame = async () => {
         >
       </div>
       <button
+        class="account-button--primary"
         type="submit"
         :disabled="isSubmitDisabled"
       >

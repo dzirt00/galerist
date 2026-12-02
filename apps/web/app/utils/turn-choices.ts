@@ -2,7 +2,8 @@ import {setupComponentCatalog as catalog, getTurnDraftRewardOrders, getTurnDraft
   type LocationActionCommand, type ManagementActionCommand,
   type OrderRewardAction, type OrderRewardChoices, type SetupTicketColor, type StartingLocationId} from '@galerist/game-engine'
 import type {ChoiceField, ChoiceOption} from '../TurnChoiceFields.vue'
-import {artistLabel, genres, orderLabel, ticketColors, visitors} from './game-labels'
+import {artistLabel, artworkLabel, genres, orderLabel, ticketColors, visitors} from './game-labels'
+import {reputationDetails} from './scoring-labels'
 import type {PlayingProjection} from './game-validation'
 
 export const locationActions = {
@@ -158,9 +159,13 @@ export function turnChoices(projection: PlayingProjection, owner: Board, playerI
   const payment = (id = 'target-influence', label = 'Остаток влияния после оплаты') => field(id, label, influence, false)
   const movementLabels = {other_vestibule: 'чужой вестибюль → площадь', plaza: 'площадь → вестибюль', own_vestibule: 'вестибюль → галерея'}
   function movementVisitors(steps: readonly VisitorStep[], precedingAction?: LocationActionCommand) {
-    return getTurnDraftVisitorMovementOptions(projection, playerId, owner.gallery.visitors, steps, precedingAction)
-      .map(({visitor, position, destination}) => ({
-        value: visitor.id, label: `${visitors[visitor.type]} · ${visitor.id} · ${movementLabels[position]}`, destination,
+    const budget = resources && !precedingAction
+      ? {ticketsByColor: resources.ticketsByColor, soldArtworkCount: owner.soldArtworkIds.length}
+      : undefined
+    return getTurnDraftVisitorMovementOptions(projection, playerId, owner.gallery.visitors, steps, precedingAction, budget)
+      .map(({visitor, position, destination, available}) => ({
+        value: visitor.id, label: `${visitors[visitor.type]} · ${visitor.id} · ${movementLabels[position]}`,
+        visitor, position, destination, available: available !== false,
       }))
   }
 
@@ -180,7 +185,8 @@ export function turnChoices(projection: PlayingProjection, owner: Board, playerI
         ]
         return [field('artist', 'Художник', idOptions(purchasableArtists.map(item => item.artistId), id => {
           const item = purchasableArtists.find(artist => artist.artistId === id)!
-          return `${artistLabel(id)} · ${artworkMarket.openArtworksByGenre[item.genre]?.artwork.id}`
+          const work = artworkMarket.openArtworksByGenre[item.genre]
+          return work ? `${artistLabel(id)} · ${artworkLabel(work.artwork.id)}` : artistLabel(id)
         })), field('purchase-type', 'Способ покупки', ways), payment(),
         ...(definition?.fameGain === 'X' ? [] : [payment('fame-influence', 'Остаток влияния после повышения известности')]),
         ...purchaseTickets(definition?.ticketReward, values)]
@@ -204,14 +210,14 @@ export function turnChoices(projection: PlayingProjection, owner: Board, playerI
       case 'artworkSale': {
         const saleVisitor = owner.gallery.visitors.find(item => item.id === values['sale-visitor'])
         const sideRequired = saleVisitor?.type === 'W' || owner.gallery.visitors.length === 0
-        return [field('sale', 'Работа и заказ', salePairs.map(pair => ({value: pair.key, label: `${pair.artworkId} · ${orderLabel(pair.orderId)}`}))),
+        return [field('sale', 'Работа и заказ', salePairs.map(pair => ({value: pair.key, label: `${artworkLabel(pair.artworkId)} · ${orderLabel(pair.orderId)}`}))),
           ...(owner.gallery.visitors.length ? [field('sale-visitor', 'Посетитель для возврата на площадь', visitorOptions(owner.gallery.visitors))] : []),
           ...(sideRequired ? [field('side', 'Верхняя сторона награды', rewardSides)] : [])]
       }
       case 'claimReputationToken': {
         const selected = boardCells.find(item => item.id === values['board-cell'])
         return [field('cell', 'Клетка рынка', repCells.map(item => ({
-          value: item.cellId, label: `${genres[item.genre]} · колонка ${item.column} · ${item.tokenId}`,
+          value: item.cellId, label: `${genres[item.genre]} · колонка ${item.column} · ${reputationDetails(item.tokenId)?.name ?? 'Жетон репутации'}`,
         }))), field('board-cell', 'Клетка репутации на планшете', boardCells.map(item => ({
           value: item.id, label: `${item.row} · ${item.side === 'L' ? 'левая' : 'правая'}`,
         }))), field('market-visitor', 'Вернуть посетителя из вестибюля', visitorOptions(ownVestibule)),

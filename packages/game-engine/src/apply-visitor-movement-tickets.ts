@@ -1,5 +1,5 @@
 import type { GameState, PlayerId } from './types.js'
-import { visitorMovementDestination } from './turn-draft-choices.js'
+import { hasCollectorCapacity, hasVisitorTicket, visitorMovementDestination } from './turn-draft-choices.js'
 import { freezeTransition, type GameEvent, type GameTransition } from './game-events.js'
 
 export type VisitorMovementDestination = 'plaza' | 'vestibule' | 'gallery'
@@ -46,7 +46,7 @@ export function applyVisitorMovementTickets(
     }
     const tickets = player.ticketsByColor[visitor.type]
     const discarded = next.ticketDiscard[visitor.type]
-    if (!Number.isSafeInteger(tickets) || tickets < 1) throw new Error('Insufficient tickets')
+    if (!hasVisitorTicket(tickets)) throw new Error('Insufficient tickets')
     if (!Number.isSafeInteger(discarded) || discarded < 0 || !Number.isSafeInteger(discarded + 1)) {
       throw new Error('Invalid ticketDiscard')
     }
@@ -54,7 +54,7 @@ export function applyVisitorMovementTickets(
       if (!Number.isSafeInteger(player.soldArtworkCount) || player.soldArtworkCount < 0) {
         throw new Error('Invalid soldArtworkCount')
       }
-      if (board.gallery.visitors.filter(item => item.type === 'W').length >= 1 + player.soldArtworkCount) {
+      if (!hasCollectorCapacity(player.soldArtworkCount, board.gallery.visitors.filter(item => item.type === 'W').length)) {
         throw new Error('Collector capacity exceeded')
       }
     }

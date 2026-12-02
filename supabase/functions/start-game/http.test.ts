@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {restoreGameState} from '@galerist/game-engine'
+import {chooseStartingLocation, createGame, restoreGameState, startGame} from '@galerist/game-engine'
 
 const gameId = '33333333-3333-4333-8333-333333333333'
 const owner = '11111111-1111-4111-8111-111111111111'
@@ -20,6 +20,10 @@ Deno.test('start-game uses the engine on the server and projects the saved setup
   let snapshot: unknown
   let writes = 0
   let expired = false
+  let stateVersion = 0
+  let turnSubmitted = false
+  let inactive = false
+  const botActions: string[] = []
 
   Deno.serve = ((value: typeof handler) => { handler = value }) as unknown as typeof Deno.serve
   try {
@@ -37,9 +41,22 @@ Deno.test('start-game uses the engine on the server and projects the saved setup
       if (path.endsWith('/get_game_players')) {
         return Response.json({code: expired ? 'P1011' : 'P1012', message: 'private lifecycle diagnostic'}, {status: 400})
       }
-      if (path.endsWith('/get_game_snapshot')) {
+      if (path.endsWith('/game_timeout_request')) {
+        if (inactive && body.p_user_id === owner) {
+          return Response.json({outcome: 'cancelled', code: 'GAME_INACTIVE', gameId})
+        }
         return Response.json(snapshot && players.some(player => player.id === body.p_user_id)
-          ? {snapshot, stateVersion: 0, creatorId: owner} : null)
+          ? {snapshot, stateVersion, creatorId: owner, turnSubmitted} : null)
+      }
+      if (path.endsWith('/submit_bot_action')) {
+        assert.equal(body.p_user_id, member)
+        assert.equal(body.p_state_version, stateVersion)
+        const type = body.p_actions[0].type
+        botActions.push(type)
+        snapshot = restoreGameState(body.p_snapshot)
+        stateVersion++
+        turnSubmitted = type !== 'advanceTurn'
+        return Response.json({outcome: 'saved', snapshot, stateVersion, creatorId: owner, turnSubmitted})
       }
       if (body.p_user_id !== owner) {
         return Response.json({code: '42501', message: 'private SQL diagnostic'}, {status: 403})
@@ -94,6 +111,29 @@ Deno.test('start-game uses the engine on the server and projects the saved setup
     assert.deepEqual(await restored.json(), second)
     assert.deepEqual(await (await post(owner)).json(), first)
     assert.equal(writes, 1)
+
+    for (let seed = 0; seed < 10; seed++) {
+      let {state} = createGame({gameId, config: {seed, playerCount: 2},
+        players: [{id: owner, name: 'анна', kind: 'human'}, {id: member, name: 'Бот', kind: 'bot'}]})
+      while (state.currentStartingLocationPlayerId !== null) {
+        state = chooseStartingLocation(state, state.currentStartingLocationPlayerId, state.availableStartingLocationIds[0]).state
+      }
+      const playing = startGame(state).state
+      if (playing.activePlayerId === member) {
+        snapshot = playing
+        break
+      }
+    }
+    assert.equal(restoreGameState(snapshot).activePlayerId, member)
+    const afterBot = await (await get(owner)).json()
+    assert.equal(afterBot.stateVersion, botActions.length)
+    assert.equal(botActions[0], 'perform_turn')
+    assert.equal('snapshot' in afterBot, false)
+    assert.deepEqual(Object.keys(afterBot.projection.privateGoals.goalsByPlayer), [owner])
+    inactive = true
+    const cancelled = await get(owner)
+    assert.equal(cancelled.status, 410)
+    assert.equal((await cancelled.json()).code, 'GAME_INACTIVE')
 
     await import('../get-game-players/index.ts')
     const readRoster = () => handler(new Request('https://edge.test/get-game-players', {

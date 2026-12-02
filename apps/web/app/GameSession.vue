@@ -1,15 +1,17 @@
 <script setup lang="ts">
+import GoalCards from './GoalCards.vue'
 import {useNuxtApp} from 'nuxt/app'
 import {createPinia, storeToRefs} from 'pinia'
-import {computed, onMounted, onUnmounted, ref, shallowRef} from 'vue'
+import {computed, onMounted, onUnmounted, ref, shallowRef, watch} from 'vue'
 import GameSessionFeedback from './GameSessionFeedback.vue'
 import GameTable from './GameTable.vue'
 import {useGameSessionStore} from './stores/game-session'
 import type {PlayingAction} from './types/playing-action'
-import {getFunctionError, getFunctionErrorMessage} from './utils/api-errors'
+import {getFunctionError, isGameEndedError} from './utils/api-errors'
 import {isStateVersion, readGameView, startingLocationLabels, type GameView, type StartingLocationId} from './utils/lobby-validation'
 import {isRecord} from './utils/validation'
 
+const emit = defineEmits<{cancelled: [message: string]}>()
 const props = defineProps<{initialGame: GameView, profileId: string}>()
 const {$supabase} = useNuxtApp()
 const store = useGameSessionStore(createPinia())
@@ -23,6 +25,7 @@ const commandError = ref('')
 const isSubmitting = ref(false)
 const isReading = ref(false)
 const isConnected = ref(false)
+const isSendingTimeoutDecision = ref(false)
 const readFallback = 'Не удалось обновить партию. Попробуйте ещё раз.'
 const commandFallback = 'Не удалось подтвердить команду. Попробуйте ещё раз.'
 
@@ -60,7 +63,7 @@ const setupMessage = computed(() => {
   if (showBotChoice.value) return 'Сейчас очередь бота. Нажмите кнопку под списком, чтобы сервер назначил ему локацию.'
   return chooser.value ? `Ожидаем выбор стартовой локации от игрока «${chooser.value.name}».` : ''
 })
-const canSubmit = computed(() => !isSubmitting.value && pendingRequest.value === null)
+const canSubmit = computed(() => !isSubmitting.value && pendingRequest.value === null && !game.value.turnTimeout)
 const canRetry = computed(() => pendingRequest.value !== null && !isSubmitting.value)
 const canStart = computed(() => showStart.value && canSubmit.value)
 const canSelectBotLocation = computed(() => showBotChoice.value && canSubmit.value)
@@ -68,10 +71,18 @@ const canSelectLocation = computed(() => canChoose.value && canSubmit.value)
 const locationOptions = computed(() => game.value.phase === 'setup'
   ? game.value.availableStartingLocationIds.map(id => ({id, label: startingLocationLabels[id]}))
   : [])
+const turnTimeout = computed(() => game.value.turnTimeout)
+const timeoutPlayerName = computed(() => game.value.players.find(player => player.id === turnTimeout.value?.playerId)?.name)
+const showResume = computed(() => turnTimeout.value?.mode === 'resume' && turnTimeout.value.playerId === props.profileId)
+const canResume = computed(() => showResume.value && !isSendingTimeoutDecision.value)
+const canVote = computed(() => turnTimeout.value?.canVote === true && !isSendingTimeoutDecision.value)
+const votesNeeded = computed(() => Math.floor((turnTimeout.value?.eligibleCount ?? 0) / 2) + 1)
+const showVoteCounts = computed(() => turnTimeout.value?.mode === 'vote')
 
 let active = true
 let refreshQueued = false
 let timer: ReturnType<typeof setInterval> | undefined
+let deadlineTimer: ReturnType<typeof setTimeout> | undefined
 let channel: ReturnType<typeof $supabase.channel> | undefined
 
 async function refresh() {
@@ -85,8 +96,10 @@ async function refresh() {
     const {data, error} = await $supabase.functions.invoke(`start-game${gameLink}`, {method: 'GET'})
     if (!active) return
     if (error) {
-      const message = await getFunctionErrorMessage(error, readFallback)
-      if (active) refreshError.value = message
+      const failure = await getFunctionError(error, readFallback)
+      if (!active) return
+      if (failure.gameId === gameId && isGameEndedError(failure)) emit('cancelled', failure.message)
+      else refreshError.value = failure.message
       return
     }
     const view = readGameView(data, gameId, props.profileId)
@@ -135,6 +148,28 @@ function submit(action: Action) {
   }
 }
 
+async function decideTimeout(decision: 'cancel' | 'replace' | 'resume') {
+  const timeout = turnTimeout.value
+  if (!timeout || !(decision === 'resume' ? canResume.value : canVote.value)) return
+  isSendingTimeoutDecision.value = true
+  commandError.value = ''
+  try {
+    const {error} = await $supabase.functions.invoke('start-game', {body: {gameId, timeoutId: timeout.id, decision}})
+    if (!active) return
+    if (error) {
+      const failure = await getFunctionError(error, commandFallback)
+      if (!active) return
+      if (failure.gameId === gameId && isGameEndedError(failure)) emit('cancelled', failure.message)
+      else commandError.value = failure.message
+    }
+    void refresh()
+  } catch {
+    if (active) commandError.value = commandFallback
+  } finally {
+    if (active) isSendingTimeoutDecision.value = false
+  }
+}
+
 async function send(request: Request) {
   isSubmitting.value = true
   commandError.value = ''
@@ -144,6 +179,10 @@ async function send(request: Request) {
     if (error) {
       const failure = await getFunctionError(error, commandFallback)
       if (!active) return
+      if (failure.gameId === gameId && isGameEndedError(failure)) {
+        emit('cancelled', failure.message)
+        return
+      }
       commandError.value = failure.message
       if (failure.status !== undefined && failure.status < 500) pendingRequest.value = null
       if ((failure.code === 'VERSION_CONFLICT' || failure.code === 'TURN_REJECTED') && failure.gameId === gameId) {
@@ -173,6 +212,14 @@ function refreshWhenVisible() {
   if (document.visibilityState === 'visible') void refresh()
 }
 
+function scheduleDeadlineCheck() {
+  clearTimeout(deadlineTimer)
+  const clock = game.value.turnClock
+  if (!clock || turnTimeout.value) return
+  const delay = clock.deadlineAt - Date.now()
+  if (delay > 0) deadlineTimer = setTimeout(() => { void refresh() }, delay)
+}
+
 onMounted(() => {
   if (isFinished.value) return
   channel = $supabase.channel(`game:${gameId}`, {config: {private: true}})
@@ -190,11 +237,15 @@ onMounted(() => {
   window.addEventListener('online', refresh)
   document.addEventListener('visibilitychange', refreshWhenVisible)
   timer = setInterval(() => { void refresh() }, 30_000)
+  scheduleDeadlineCheck()
 })
+
+watch(() => game.value.turnClock?.deadlineAt, scheduleDeadlineCheck)
 
 onUnmounted(() => {
   active = false
   clearInterval(timer)
+  clearTimeout(deadlineTimer)
   window.removeEventListener('online', refresh)
   document.removeEventListener('visibilitychange', refreshWhenVisible)
   if (channel) void $supabase.removeChannel(channel)
@@ -202,7 +253,22 @@ onUnmounted(() => {
 </script>
 
 <template>
+  <nav v-if="!tableGame" class="session-navigation" aria-label="Партия и аккаунт">
+    <a :href="gameLink">Ссылка на партию</a>
+    <slot name="account" />
+  </nav>
   <section :aria-label="title">
+    <section v-if="turnTimeout" class="starting-locations" role="dialog" aria-labelledby="turn-timeout-title">
+      <h3 id="turn-timeout-title">Время хода истекло</h3>
+      <p>Ход игрока «{{ timeoutPlayerName }}» приостановлен.</p>
+      <button v-if="showResume" type="button" :disabled="!canResume" @click="decideTimeout('resume')">Продолжить ход</button>
+      <template v-if="showVoteCounts">
+        <p>Голосующих сейчас {{ turnTimeout.eligibleCount }}. Для решения нужно голосов {{ votesNeeded }}.</p>
+        <p>За отмену {{ turnTimeout.cancelVotes }}. За замену {{ turnTimeout.replaceVotes }}.</p>
+        <button type="button" :disabled="!canVote" @click="decideTimeout('cancel')">Отменить партию</button>
+        <button type="button" :disabled="!canVote" @click="decideTimeout('replace')">Заменить игрока ботом</button>
+      </template>
+    </section>
     <GameTable
       v-if="tableGame"
       :key="tableGame.gameId"
@@ -213,6 +279,10 @@ onUnmounted(() => {
       :locked="!canSubmit"
       @confirm-turn="submitTurn"
     >
+      <template #navigation>
+        <a :href="gameLink">Ссылка на партию</a>
+        <slot name="account" />
+      </template>
       <template #feedback>
         <GameSessionFeedback :command-error="commandError" :refresh-error="refreshError" :can-retry="canRetry" @retry="retry" @refresh="refresh" />
       </template>
@@ -236,17 +306,15 @@ onUnmounted(() => {
       <button v-if="showStart" type="button" :disabled="!canStart" @click="startGame">Начать обычную игру</button>
     </section>
     <p v-if="activePlayer" role="status">Активный игрок: {{ activePlayer.name }}</p>
-    <h3>Ваши цели</h3>
-    <p>Куратор: {{ game.goals.curatorGoal.id }}</p>
-    <p>Дилер: {{ game.goals.dealerGoal.id }}</p>
+    <GoalCards :goals="game.goals" />
     <p v-if="isSubmitting" role="status">Подтверждаем команду…</p>
     <GameSessionFeedback :command-error="commandError" :refresh-error="refreshError" :can-retry="canRetry" @retry="retry" @refresh="refresh" />
     </template>
-    <a :href="gameLink">Ссылка на партию</a>
   </section>
 </template>
 
 <style scoped>
+.session-navigation {display:flex;justify-content:space-between;padding:12px 16px;background:#f0ebdc}
 .starting-locations {max-width:740px;padding:16px;border:1px solid #d5dacb;border-radius:8px;background:#f0ebdc;color:#283d34}
 .starting-locations h3 {margin-top:0;font:24px Georgia,serif}
 .starting-locations ul {display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;list-style:none;padding:0}
