@@ -7,7 +7,7 @@ import {setupComponentCatalog as catalog, getTurnDraftRewardOrders, getTurnDraft
 import type {ChoiceField, ChoiceOption} from '../TurnChoiceFields.vue'
 import {artistLabel, artworkLabel, genres, orderLabel, orderPlacementRewardLabel, ticketColors, visitors} from './game-labels'
 import {reputationDetails} from './scoring-labels'
-import type {PlayingProjection} from './game-validation'
+import type {OrderRevealView, PlayingProjection} from './game-validation'
 
 export const locationActions = {
   'LOC-ARTISTS_COLONY': [{value: 'openArtist', label: 'Открыть художника'}, {value: 'artworkPurchase', label: 'Купить работу'}],
@@ -31,7 +31,7 @@ const visitorOptions = (items: readonly Visitor[]) => items.map(item => ({value:
 const numberedOptions = (count: number) => Array.from({length: count}, (_, index) => ({value: String(index + 1), label: String(index + 1)}))
 
 export function turnChoices(projection: PlayingProjection, owner: Board, playerId: string, availableColumns: readonly number[],
-  orderReveal?: {slots?: {slot: 1 | 2 | 3, occupied: boolean}[]}, ejectionInfluence?: number | null) {
+  orderReveal?: Pick<OrderRevealView, 'movement' | 'slots'>, ejectionInfluence?: number | null) {
   const {artistMarket, artistSetup, artworkMarket, internationalMarket, vestibuleVisitors, plazaVisitors} = projection
   const ownVestibule = vestibuleVisitors.filter(item => item.playerId === playerId).map(item => item.vestibuleVisitor)
   const resources = projection.players.find(item => item.id === playerId)
@@ -130,10 +130,11 @@ export function turnChoices(projection: PlayingProjection, owner: Board, playerI
     const destination = catalog.startingLocationOrder.find(id => id === values.location)
     if (!destination) return assistants
     const returning = projection.assistantByLocation[destination]
-    const moved = assistants.map(item => canLeaveAssistant && item.value === values['leave-assistant']
+    const leftAssistant = orderReveal?.movement?.assistantId ?? (canLeaveAssistant ? values['leave-assistant'] : undefined)
+    const moved = assistants.map(item => item.value === leftAssistant
       ? {...item, label: `Локация · ${item.value}`, source: 'location' as const}
       : item)
-    if (returning?.playerId !== playerId || (canLeaveAssistant && returning.assistantId === values['leave-assistant'])) return moved
+    if (returning?.playerId !== playerId || returning.assistantId === leftAssistant) return moved
     const officeHasRoom = moved.filter(item => item.source === 'office').length < 4
     return moved.flatMap(item => item.value !== returning.assistantId ? [item] : officeHasRoom
       ? [{...item, label: `Офис · ${item.value}`, source: 'office' as const}] : [])

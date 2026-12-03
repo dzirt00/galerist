@@ -6,7 +6,7 @@ import TurnChoiceFields, {type ChoiceField} from './TurnChoiceFields.vue'
 import {turnChoices, turnChoicesAfterVisitorMovement} from './utils/turn-choices'
 import {nextTurnChoice, selectedBagVisitor} from './utils/turn-interaction'
 import {startingLocationLabels} from './utils/lobby-validation'
-import type {PlayingProjection} from './utils/game-validation'
+import type {OrderRevealView, PlayingProjection} from './utils/game-validation'
 import type {PlayingAction} from './types/playing-action'
 
 const props = defineProps<{
@@ -16,7 +16,7 @@ const props = defineProps<{
   marketColumns: readonly number[]
   locked: boolean
   boardChoices?: readonly string[]
-  orderReveal?: {allowsManagement: boolean, slots?: {slot: 1 | 2 | 3, occupied: boolean}[]}
+  orderReveal?: OrderRevealView
 }>()
 const emit = defineEmits<{confirm: [command: PlayingAction, version: number]}>()
 type Selection = {values: Record<string, string>, visitorSteps: readonly VisitorMovementStep[]}

@@ -159,8 +159,9 @@ Deno.test('submit-action confirms setup, turns, consequences, order reveals and 
       snapshot = state
       turnSubmitted = false
       const version = stateVersion
+      const assistantId = accept ? state.playerBoards.find((board: {playerId: string}) => board.playerId === active)!.assistants.assistantOfficeIds[0] : undefined
       const prepare = {type: 'revealOrders', turn: {
-        type: 'perform_turn', playerId: active, movement: {category: 'movement', locationId: 'LOC-SALES_OFFICE'},
+        type: 'perform_turn', playerId: active, movement: {category: 'movement', locationId: 'LOC-SALES_OFFICE', assistantId},
         locationAction: {category: 'location_action', receiveOrder: {orderActions: [{typeAction: 'REFRESH'}]}},
       }}
       assert.equal((await handler(request(other, version, prepare))).status, 403)
@@ -172,6 +173,7 @@ Deno.test('submit-action confirms setup, turns, consequences, order reveals and 
       assert.equal(openedView.stateVersion, version + 1)
       assert.equal(openedView.turnSubmitted, false)
       assert.equal(openedView.orderReveal.allowsManagement, true)
+      assert.deepEqual(openedView.orderReveal.movement, assistantId ? {assistantId} : undefined)
       assert.deepEqual(openedView.orderReveal.slots, [1, 2, 3].map(slot => ({slot, occupied: false})))
       assert.deepEqual(openedView.events, [])
       assert.deepEqual(snapshot, state)
@@ -193,7 +195,7 @@ Deno.test('submit-action confirms setup, turns, consequences, order reveals and 
       assert.equal(finalView.turnSubmitted, false)
       assert.equal(finalView.projection.activePlayerId, other)
       assert.ok(!finalView.orderReveal)
-      assert.equal(finalView.events[0].type, 'GalleristMoved')
+      assert.equal(finalView.events[0].type, assistantId ? 'AssistantLeftAtLocation' : 'GalleristMoved')
       assert.ok(finalView.events.some((event: {type: string}) => event.type === 'OrderMarketRefreshed'))
       if (accept) {
         const finalBoard = finalView.projection.playerBoards.find((board: {playerId: string}) => board.playerId === active)

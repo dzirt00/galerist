@@ -19,6 +19,7 @@ export function gameView(
     : isEjectionReveal && chooserId ? applyEjectionOrderReveal(state, chooserId, orderReveal).state : undefined
   const orders = preview?.orderMarket
   const board = viewerId === chooserId && preview?.playerBoards.find((item: {playerId: string}) => item.playerId === viewerId)
+  const movement = board && orderReveal?.type === 'revealOrders' ? orderReveal.turn.movement : undefined
   return {
     gameId: state.id,
     stateVersion,
@@ -36,6 +37,7 @@ export function gameView(
     ...(orderReveal && {orderReveal: {
       allowsManagement: orderReveal.type === 'revealOrders' && !orderReveal.turn.management,
       ...(isEjectionReveal && {ejection: true}),
+      ...(typeof movement?.assistantId === 'string' && {movement: {assistantId: movement.assistantId}}),
       ...(board && {slots: [1, 2, 3].flatMap(slot => {
         const order = board.boardOrders[slot]
         return order.orderStatus === 'unfulfilled' ? [] : [{slot, occupied: order.orderId !== null}]

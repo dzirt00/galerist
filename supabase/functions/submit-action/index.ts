@@ -212,6 +212,7 @@ const turnRejectionReasons = new Map([
   ['Reputation genre requires acquired artwork', 'Для этого ряда нужна приобретённая работа соответствующего жанра.'],
   ['Board reputation cell unavailable', 'Выберите свободную клетку репутации на планшете.'],
   ['Assistant unavailable in office', 'Выбранного помощника больше нет в вашем офисе.'],
+  ['Selected assistant must be in the player office', 'Выбранный помощник больше не находится в вашем офисе.'],
   ['Assistant unavailable at location', 'Выбранный помощник больше не находится на вашей локации.'],
   ['Selected assistant must be at the player location', 'Выбранный помощник больше не находится на вашей локации.'],
   ['Selected visitor must be in player vestibule', 'Выберите посетителя из своего вестибюля.'],

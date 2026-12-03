@@ -571,6 +571,36 @@ it('показывает новые карты только после подт�
   expect(restored.text()).toContain('Ход игрока Борис')
 })
 
+it('после раскрытия заказов выбирает оставленного помощника с локации', async () => {
+  const initial = response()
+  const revealed = {...initial, stateVersion: 4, orderReveal: {allowsManagement: true, movement: {assistantId: 'assistant-1'}},
+    projection: {...initial.projection, playerBoards: initial.projection.playerBoards.map(board => board.playerId === owner
+      ? {...board, boardOrders: {...board.boardOrders, 1: {orderId: 'ORDER-16', orderStatus: 'unfulfilled', assistant: null}}}
+      : board)},
+  }
+  transport.invoke.mockResolvedValue({data: revealed, error: null})
+  const view = mount(GameSession, {props: {profileId: owner, initialGame: readGameView(revealed, gameId, owner)!}})
+  await flushPromises()
+  const button = (label: string) => view.findAll('button').find(item => item.text() === label)!
+  await view.get('[data-choice="order-mode"] button[data-value="DECLINE"]').trigger('click')
+  await button('Управление').trigger('click')
+  await button('После действия локации').trigger('click')
+  await button('Получить награду заказа').trigger('click')
+  await view.get('[data-tablet-choice="1"]').trigger('click')
+  const assistant = view.get('[data-tablet-choice="assistant-1"]')
+  expect(assistant.text()).toContain('Локация')
+  await assistant.trigger('click')
+  await view.get('[data-choice="management-reward-visitor-type"] button[data-value="B"]').trigger('click')
+  await view.get('form').trigger('submit')
+  await button('Отправить ход').trigger('click')
+  expect(transport.invoke).toHaveBeenCalledWith('submit-action', {body: expect.objectContaining({actions: [
+    expect.objectContaining({type: 'finishOrderReveal', management: expect.objectContaining({command: {
+      category: 'management_action',
+      orderCardReward: expect.objectContaining({assistantId: 'assistant-1', assistantSource: 'location'}),
+    }})}),
+  ]})})
+})
+
 it('разрешает выбрать посетителя с покупаемой работы только после действия локации', async () => {
   const initial = response()
   const projected = {...initial, availableMarketColumns: [], projection: {

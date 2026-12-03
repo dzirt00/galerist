@@ -95,9 +95,14 @@ export const isGameEvents = isArrayOf(isObject({type: isId}))
 export const isGameJournal = isArrayOf(isObject({stateVersion: isCount, events: isGameEvents}))
 const isRevealInfo = isObject({allowsManagement: isBoolean})
 const isRevealSlots = isArrayOf(isObject({slot: isOneOf([1, 2, 3]), occupied: isBoolean}))
-export const isOrderRevealView = (value: unknown): value is {
+export type OrderRevealView = {
   allowsManagement: boolean
   ejection?: boolean
   slots?: {slot: 1 | 2 | 3, occupied: boolean}[]
-} => isRecord(value) && (value.ejection === undefined || isBoolean(value.ejection)) &&
+  movement?: {assistantId: string}
+}
+const isRevealMovement = isObject({assistantId: isId})
+export const isOrderRevealView = (value: unknown): value is OrderRevealView =>
+  isRecord(value) && (value.ejection === undefined || isBoolean(value.ejection)) &&
+  (value.movement === undefined || isRevealMovement(value.movement)) &&
   (value.slots === undefined || isRevealSlots(value.slots)) && isRevealInfo(value)
