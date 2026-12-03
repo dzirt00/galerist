@@ -177,10 +177,22 @@ describe('SCORE-003 all twenty reputation formulas through public stage', () => 
     expect(state).toEqual(snapshot)
     expect(projectEventsForViewer(result.events,result.state,null)).toEqual(result.events)
   })
-  it('skips no token and atomically rejects multiple tokens', () => {
+  it('skips players without tokens and scores all tokens using pre-reward influence for REP-001', () => {
     const state = { ...finalState(), finalScoringStage: 'reputation' as const }
     expect(advanceFinalScoring(state).events).toEqual([])
-    const bad = { ...state, playerBoards: state.playerBoards.map((board,index) => index ? board : { ...board, boardReputationTokens: { a:'REP-001',b:'REP-002' } }) }
-    expect(() => advanceFinalScoring(bad)).toThrow('Only one')
+    const input = {
+      ...state,
+      players: state.players.map(player => ({...player, influence: 32})),
+      playerBoards: state.playerBoards.map((board, index) => index ? board : {
+        ...board, boardReputationTokens: {'BOARD-REP-R1-L': 'REP-007', 'BOARD-REP-R1-R': 'REP-001', 'BOARD-REP-R2-L': 'REP-002'},
+        gallery: {...board.gallery, visitors: [{id: 'collector', type: 'W' as const}]},
+      }),
+    }
+    const result = advanceFinalScoring(input)
+    expect(result.events).toEqual([{
+      type: 'ReputationTokensScored', playerId: input.players[0]!.id, coinsAwarded: 19, influenceAwarded: 3,
+    }])
+    expect(input.players[0]!.influence).toBe(32)
+    expect(result.state.players[0]!.influence).toBe(35)
   })
 })

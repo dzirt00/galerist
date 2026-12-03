@@ -22,6 +22,7 @@ Deno.test('submit-action confirms setup, turns, consequences, order reveals and 
   let handler!: (request: Request) => Promise<Response>
   let stateVersion = 0
   let turnSubmitted = false
+  let automaticTurnAdvance = true
   let orderReveal: unknown
   let snapshot: unknown = setup
   const journal = new Map<string, unknown>()
@@ -46,13 +47,15 @@ Deno.test('submit-action confirms setup, turns, consequences, order reveals and 
       if (body.p_state_version !== stateVersion) {
         return Response.json({outcome: 'version_conflict', snapshot, stateVersion, creatorId: owner, turnSubmitted, orderReveal})
       }
-      if (!body.p_snapshot) return Response.json({outcome: 'ready', snapshot, stateVersion, creatorId: owner, turnSubmitted, orderReveal})
+      if (!body.p_snapshot) return Response.json({outcome: 'ready', snapshot, stateVersion, creatorId: owner, turnSubmitted, orderReveal,
+        ...(automaticTurnAdvance && {automaticTurnAdvance})})
       snapshot = body.p_snapshot
       stateVersion++
       const actionType = body.p_actions[0].type
       turnSubmitted = ['perform_turn', 'finishOrderReveal', 'resolveStartingReputation', 'declineEjectionOpportunity',
         'applyEjectionLocationAction', 'applyEjectionOrderReward', 'applyEjectionVisitorMovement',
-        'revealEjectionOrders', 'finishEjectionOrderReveal'].includes(actionType)
+        'revealEjectionOrders', 'finishEjectionOrderReveal'].includes(actionType) &&
+        !body.p_events.some((event: {type: string}) => event.type === 'TurnEnded')
       orderReveal = ['revealOrders', 'revealEjectionOrders'].includes(actionType) ? body.p_actions[0] : undefined
       const result = {outcome: 'saved', snapshot, stateVersion, creatorId: owner, events: body.p_events, turnSubmitted, orderReveal}
       journal.set(body.p_client_turn_id, result)
@@ -128,15 +131,28 @@ Deno.test('submit-action confirms setup, turns, consequences, order reveals and 
     assert.equal(accepted.status, 200)
     const confirmed = await accepted.json()
     assert.equal(confirmed.stateVersion, 4)
-    assert.equal(confirmed.turnSubmitted, true)
+    assert.equal(confirmed.turnSubmitted, false)
+    assert.equal(confirmed.projection.activePlayerId, other)
+    assert.deepEqual(confirmed.events.slice(-2).map((event: {type: string}) => event.type), ['TurnEnded', 'TurnStarted'])
     assert.deepEqual(Object.keys(confirmed.projection.privateGoals.goalsByPlayer), [active])
     assert.equal(confirmed.projection.playerBoards.find((board: {playerId: string}) => board.playerId === active).contract.artistId, artist.artistId)
     assert.equal(confirmed.events[0].type, 'GalleristMoved')
     assert.ok(confirmed.events.some((event: {type: string}) => event.type === 'ArtistOpened'))
     const openedArtistState = restoreGameState(snapshot)
     assert.deepEqual(await (await handler(turnRetry)).json(), confirmed)
-    assert.equal((await handler(request(active, 4, turn(active, artist.artistId)))).status, 409)
+    assert.equal((await handler(request(active, 4, turn(active, artist.artistId)))).status, 403)
     assert.equal(journal.size, 4)
+
+    snapshot = state
+    automaticTurnAdvance = false
+    const savedWithoutHandoff = await (await handler(request(active, stateVersion, turn(active, artist.artistId)))).json()
+    assert.equal(savedWithoutHandoff.turnSubmitted, true)
+    assert.equal(savedWithoutHandoff.projection.activePlayerId, active)
+    assert.ok(!savedWithoutHandoff.events.some((event: {type: string}) => event.type === 'TurnEnded'))
+    const legacyAdvance = await (await handler(request(active, stateVersion, {type: 'advanceTurn'}))).json()
+    assert.equal(legacyAdvance.turnSubmitted, false)
+    assert.equal(legacyAdvance.projection.activePlayerId, other)
+    automaticTurnAdvance = true
 
     // Independent scenarios begin with the same live ordinary-turn position.
     for (const accept of [true, false]) {
@@ -174,7 +190,8 @@ Deno.test('submit-action confirms setup, turns, consequences, order reveals and 
       assert.equal(settled.status, 200)
       const finalView = await settled.json()
       assert.equal(finalView.stateVersion, version + 2)
-      assert.equal(finalView.turnSubmitted, true)
+      assert.equal(finalView.turnSubmitted, false)
+      assert.equal(finalView.projection.activePlayerId, other)
       assert.ok(!finalView.orderReveal)
       assert.equal(finalView.events[0].type, 'GalleristMoved')
       assert.ok(finalView.events.some((event: {type: string}) => event.type === 'OrderMarketRefreshed'))
@@ -190,7 +207,8 @@ Deno.test('submit-action confirms setup, turns, consequences, order reveals and 
     async function perform(locationId: string, locationAction: Record<string, unknown>, management?: unknown) {
       turnSubmitted = false
       orderReveal = undefined
-      const current = restoreGameState(snapshot)
+      const current = {...restoreGameState(snapshot), activePlayerId: active}
+      snapshot = current
       const requestBody = {
         type: 'perform_turn', playerId: current.activePlayerId, movement: {category: 'movement', locationId},
         locationAction: {category: 'location_action', ...locationAction}, management,
@@ -250,16 +268,24 @@ Deno.test('submit-action confirms setup, turns, consequences, order reveals and 
     }})
     assert.ok(bid.events.some((event: {type: string}) => event.type === 'AssistantPlacedOnMarket'))
 
-    snapshot = boughtState
     const rep = boughtState.internationalMarket.marketReputationCells.find((item: {column: number, genre: string}) =>
       item.column === 1 && item.genre === open.genre)!
     const slot = setupComponentCatalog.boardReputationCells.find((item: {reward: string}) => item.reward === 'COINS')!
+    const occupiedSlot = setupComponentCatalog.boardReputationCells.find((item: {reward: string}) => item.reward === 'INFLUENCE')!
+    const [existingToken, ...remainingReputationTokenIds] = boughtState.internationalMarket.remainingReputationTokenIds
+    assert.ok(existingToken)
+    snapshot = {...boughtState,
+      internationalMarket: {...boughtState.internationalMarket, remainingReputationTokenIds},
+      playerBoards: boughtState.playerBoards.map((board: {playerId: string}) => board.playerId === active
+        ? {...board, boardReputationTokens: {[occupiedSlot.id]: existingToken}}
+        : board),
+    }
     const visitor = boughtState.vestibuleVisitors.find((item: {playerId: string}) => item.playerId === active)!.vestibuleVisitor
     const claimed = await perform('LOC-INTERNATIONAL_MARKET', {claimReputationToken: {
       playerId: active, cellId: rep.cellId, boardCellId: slot.id, visitorId: visitor.id, assistantId, assistantSource: 'office',
     }})
-    assert.equal(claimed.projection.playerBoards.find((board: {playerId: string}) => board.playerId === active)
-      .boardReputationTokens[slot.id], rep.tokenId)
+    assert.deepEqual(claimed.projection.playerBoards.find((board: {playerId: string}) => board.playerId === active)
+      .boardReputationTokens, {[occupiedSlot.id]: existingToken, [slot.id]: rep.tokenId})
 
     const management = {timing: 'before_location', command: {category: 'management_action',
       orderCardReward: {orderSlot: 1, assistantId, assistantSource: 'office'}}}
@@ -274,7 +300,7 @@ Deno.test('submit-action confirms setup, turns, consequences, order reveals and 
     staged.orderMarket.visibleOrders[1] = rewardId
     staged.orderMarket.remainingOrderIds = staged.orderMarket.remainingOrderIds.map((id: string) => id === rewardId ? oldOrder : id)
     const withReward = Reflect.apply(receiveOrder, null, [staged, active, 'ACCEPT_ORDER', rewardId, '1']).state
-    snapshot = {...withReward, players: withReward.players.map((player: {id: string}) =>
+    snapshot = {...withReward, activePlayerId: active, players: withReward.players.map((player: {id: string}) =>
       player.id === active ? {...player, status: 'WAITING'} : player)}
     turnSubmitted = false
     const beforeNestedReveal = stateVersion
@@ -349,17 +375,19 @@ Deno.test('submit-action confirms setup, turns, consequences, order reveals and 
     const newOrder = revealedEjection.projection.orderMarket.visibleOrders[1]
     const chooseEjected = {type: 'finishEjectionOrderReveal', orderAction: {typeAction: 'ACCEPT_ORDER', orderId: newOrder, orderSlot: 1}}
     assert.equal((await handler(request(active, stateVersion, chooseEjected))).status, 403)
-    const acceptedEjection = await handler(request(other, stateVersion, chooseEjected))
+    const finishEjected = request(other, stateVersion, chooseEjected)
+    const finishEjectedRetry = finishEjected.clone()
+    const acceptedEjection = await handler(finishEjected)
     const acceptedEjectionView = await acceptedEjection.json()
     assert.equal(acceptedEjection.status, 200, acceptedEjectionView.error)
     assert.equal(acceptedEjectionView.projection.pendingEjectionOpportunity, null)
     const ejectedBoard = acceptedEjectionView.projection.playerBoards.find((board: {playerId: string}) => board.playerId === other)
     assert.equal(ejectedBoard.galleristPosition, 'HOME')
     assert.equal(ejectedBoard.boardOrders[1].orderId, newOrder)
-    assert.equal((await handler(request(other, stateVersion, advance))).status, 403)
-    const advanced = await (await handler(request(active, stateVersion, advance))).json()
-    assert.equal(advanced.projection.activePlayerId, other)
-    assert.equal(advanced.turnSubmitted, false)
+    assert.equal(acceptedEjectionView.projection.activePlayerId, other)
+    assert.equal(acceptedEjectionView.turnSubmitted, false)
+    assert.deepEqual(await (await handler(finishEjectedRetry)).json(), acceptedEjectionView)
+    assert.equal((await handler(request(other, stateVersion, advance))).status, 409)
 
     let ending = triggerGameEnd({...state, ticketOfficeEmptyReached: true, visitorBagEmptyReached: true}).state
     while (ending.phase === 'ending_current_round') ending = advanceTurn(ending).state

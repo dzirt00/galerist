@@ -177,7 +177,9 @@ export async function testGameActionsConcurrency({execute, concurrentSql}) {
       result jsonb;
       original_clock jsonb;
       ejection_clock jsonb;
+      shortened_deadline bigint;
       action jsonb;
+      finish_request uuid := gen_random_uuid();
       reveal jsonb := '[{"type":"revealEjectionOrders","action":{"type":"applyEjectionLocationAction"}}]';
     BEGIN
       result := public.submit_game_action('${game}', '${owner}', gen_random_uuid(), 1, '[{"type":"startGame"}]', playing, '[]');
@@ -211,20 +213,63 @@ export async function testGameActionsConcurrency({execute, concurrentSql}) {
         RAISE EXCEPTION 'Cannot bypass the revealed orders';
       EXCEPTION WHEN invalid_parameter_value THEN NULL;
       END;
-      result := public.submit_game_action('${game}', '${owner}', gen_random_uuid(), 5, '[{"type":"finishEjectionOrderReveal"}]', playing, '[]');
-      IF result->'turnClock'->>'playerId' IS DISTINCT FROM '${member}'
-        OR result ? 'orderReveal' OR result->>'turnSubmitted' IS DISTINCT FROM 'true'
-        OR public.submit_game_action('${game}', '${owner}', '${revealId}', 4, reveal)->'turnClock' IS DISTINCT FROM ejection_clock THEN
-        RAISE EXCEPTION 'Resolving ejection must restore ordinary initiative and preserve the original reveal response for replays';
+      UPDATE public.games SET turn_started_at = turn_started_at - interval '1 minute',
+        turn_deadline_at = turn_deadline_at - interval '1 minute' WHERE id = '${game}';
+      shortened_deadline := (public.get_game_snapshot('${owner}', '${game}')#>>'{turnClock,deadlineAt}')::bigint;
+      action := '[{"type":"finishEjectionOrderReveal"}]';
+      result := public.submit_game_action('${game}', '${owner}', finish_request, 5, action,
+        playing || '{"activePlayerId":"${owner}"}', '[{"type":"EjectionActionPerformed"},{"type":"TurnEnded"},{"type":"TurnStarted"}]');
+      IF result->'turnClock'->>'playerId' IS DISTINCT FROM '${owner}'
+        OR (result->'turnClock'->>'deadlineAt')::bigint <= shortened_deadline
+        OR result ? 'orderReveal' OR result->>'turnSubmitted' IS DISTINCT FROM 'false'
+        OR public.get_game_snapshot('${member}', '${game}')->>'turnSubmitted' IS DISTINCT FROM 'false'
+        OR public.submit_game_action('${game}', '${owner}', finish_request, 5, action) IS DISTINCT FROM result
+        THEN
+        RAISE EXCEPTION 'Last consequence must advance in one version and renew the same actor clock once';
       END IF;
-      result := public.submit_game_action('${game}', '${member}', gen_random_uuid(), 6, '[{"type":"advanceTurn"}]',
-        playing || '{"phase":"final_scoring","activePlayerId":null}', '[]');
+      result := public.submit_game_action('${game}', '${owner}', gen_random_uuid(), 6, '[{"type":"perform_turn"}]',
+        playing || '{"phase":"final_scoring","activePlayerId":null}', '[{"type":"TurnEnded"}]');
       IF result->'turnClock' IS DISTINCT FROM 'null'::jsonb OR result->>'turnSubmitted' IS DISTINCT FROM 'false'
-        OR public.get_game_snapshot('${owner}', '${game}')->'turnClock' IS DISTINCT FROM 'null'::jsonb THEN
+        OR public.get_game_snapshot('${owner}', '${game}')->'turnClock' IS DISTINCT FROM 'null'::jsonb
+        OR public.submit_game_action('${game}', '${owner}', '${revealId}', 4, reveal)->'turnClock' IS DISTINCT FROM ejection_clock THEN
         RAISE EXCEPTION 'Final scoring must clear the persisted turn clock for all viewers';
       END IF;
     END $$;
     ROLLBACK;
   `)
-  console.log('PASS: competing actions, exact replay, atomic journal/snapshot/signal, order reveals, discovery, RLS and consequence clocks')
+  execute(`
+    BEGIN;
+    SET LOCAL ROLE service_role;
+    DO $$
+    DECLARE
+      playing jsonb := '{"id":"${game}","phase":"regular_play","activePlayerId":"${member}"}';
+      next_turn jsonb := playing || '{"activePlayerId":"${owner}"}';
+      result jsonb;
+    BEGIN
+      PERFORM public.submit_game_action('${game}', '${owner}', gen_random_uuid(), 1, '[{"type":"startGame"}]', playing, '[]');
+      PERFORM public.submit_game_action('${game}', '${member}', gen_random_uuid(), 2, '[{"type":"perform_turn"}]',
+        playing || '{"pendingEjectionOpportunity":{"playerId":"${owner}"}}', '[]');
+      UPDATE public.games SET turn_started_at = clock_timestamp() - interval '9 minutes',
+        turn_deadline_at = clock_timestamp() - interval '2 minutes' WHERE id = '${game}';
+      result := public.game_timeout_request('${member}', '${game}');
+      IF NOT (result ? 'turnTimeout') THEN
+        RAISE EXCEPTION 'A pending consequence must still respect its deadline';
+      END IF;
+      UPDATE public.game_snapshots SET state = playing WHERE game_id = '${game}';
+      result := public.game_timeout_request('${owner}', '${game}');
+      IF result ? 'turnTimeout' OR result->>'turnSubmitted' IS DISTINCT FROM 'true'
+        OR result->>'automaticTurnAdvance' IS DISTINCT FROM 'true'
+        OR EXISTS (SELECT 1 FROM public.games WHERE id = '${game}' AND turn_timeout_id IS NOT NULL) THEN
+        RAISE EXCEPTION 'A fully resolved saved turn must clear an expired timeout and remain eligible for automatic handoff';
+      END IF;
+      result := public.submit_bot_action('${game}', '${member}', gen_random_uuid(), 3, '[{"type":"advanceTurn"}]',
+        next_turn, '[{"type":"TurnEnded"},{"type":"TurnStarted"}]');
+      IF result->>'outcome' IS DISTINCT FROM 'saved' OR result->>'turnSubmitted' IS DISTINCT FROM 'false'
+        OR result#>>'{turnClock,playerId}' IS DISTINCT FROM '${owner}' THEN
+        RAISE EXCEPTION 'Recovered handoff must start the next player clock';
+      END IF;
+    END $$;
+    ROLLBACK;
+  `)
+  console.log('PASS: competing actions, exact replay, atomic journal/snapshot/signal, order reveals, discovery, RLS, consequence clocks and saved-turn recovery')
 }

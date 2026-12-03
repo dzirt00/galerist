@@ -124,6 +124,7 @@ try {
     fixture('remove-bot.sql'),
     fixture('lobby-bot-roster.sql'),
     fixture('lobby-lifecycle.sql'),
+    fixture('finished-game-room-restrictions.sql'),
     'ROLLBACK;',
   ].join('\n')
   const output = docker([

@@ -54,10 +54,11 @@ const isTurnTimeout = isObject({
   vote: (value: unknown) => value === null || isTurnTimeoutVote(value),
 })
 export type TurnTimeout = typeof isTurnTimeout extends Validator<infer T> ? T : never
-type Snapshot = {snapshot: Record<string, unknown>, stateVersion: number, creatorId: string, turnSubmitted?: boolean,
+type Snapshot = {snapshot: Record<string, unknown>, stateVersion: number, creatorId: string, turnSubmitted?: boolean, automaticTurnAdvance?: boolean,
   orderReveal?: OrderReveal | EjectionOrderReveal, turnClock?: TurnClock | null, turnTimeout?: TurnTimeout}
 export const isGameSnapshot = (value: unknown): value is Snapshot =>
   isRecord(value) && (value.turnSubmitted === undefined || isBoolean(value.turnSubmitted)) &&
+  (value.automaticTurnAdvance === undefined || isBoolean(value.automaticTurnAdvance)) &&
   (value.orderReveal === undefined || isRevealOrders(value.orderReveal) || isRevealEjectionOrders(value.orderReveal)) &&
   (value.turnClock === undefined || value.turnClock === null || isTurnClock(value.turnClock)) &&
   (value.turnTimeout === undefined || isTurnTimeout(value.turnTimeout)) &&
@@ -69,3 +70,12 @@ export const isGameJournal = isArrayOf(isObject({
   stateVersion: isIntegerInRange(1, 2_147_483_647),
   events: isActionEvents,
 }))
+
+export function isTurnEnded(
+  stateVersion: number,
+  events?: readonly {type: string}[],
+  journal?: readonly {stateVersion: number, events: readonly {type: string}[]}[],
+) {
+  const savedEvents = journal?.find(entry => entry.stateVersion === stateVersion)?.events
+  return Boolean(events?.some(event => event.type === 'TurnEnded') || savedEvents?.some(event => event.type === 'TurnEnded'))
+}

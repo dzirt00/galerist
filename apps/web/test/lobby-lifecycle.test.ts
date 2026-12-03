@@ -226,7 +226,8 @@ it('два участника выбирают локации, подтверж�
   const finished = mount(App)
   await flushPromises()
   expect(finished.get('[aria-label="Партия завершена"]').text()).toContain('Версия партии 5')
-  expect(finished.get('[aria-label="Партия завершена"]').findAll('button')).toHaveLength(0)
+  expect(finished.get('[aria-label="Партия завершена"]').findAll('button').map(button => button.text()))
+    .toEqual(['Создать новую комнату'])
 })
 
 it('показывает создателю выбор бота, затем разблокирует его собственные локации', async () => {

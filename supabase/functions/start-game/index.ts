@@ -1,7 +1,7 @@
 import {createGame, replacePlayerWithBot, restoreGameState} from '@galerist/game-engine'
 import type {SupabaseClient} from '@supabase/supabase-js'
 import {gameCancellationResponse} from '../_shared/game-cancellation.ts'
-import {processBots} from '../_shared/process-bots.ts'
+import {processAutomaticActions} from '../_shared/process-bots.ts'
 import {gameResponse, gameView} from '../_shared/game-response.ts'
 import {isGameJournal, isGameSnapshot, isTurnTimeoutRequest} from '../_shared/game-validation.ts'
 import {jsonError, lobbyExpiredResponse, withAuthenticatedRequest} from '../_shared/http.ts'
@@ -44,13 +44,13 @@ async function loadGame(admin: SupabaseClient, gameId: string | null, viewerId: 
     if (updated.data.turnTimeout) return projectGame(updated.data, gameId, viewerId)
     return loadGame(admin, state.id, viewerId)
   }
-  const game = !data.turnTimeout && await processBots(admin, data)
+  const game = !data.turnTimeout && await processAutomaticActions(admin, data)
     ? await admin.rpc('game_timeout_request', {...args, p_game_id: state.id}) : {data, error: null}
   if (game.error || !isGameSnapshot(game.data)) return gameCancellationResponse(game.data) ?? jsonError(500, readFailure)
   return projectGame(game.data, gameId, viewerId)
 }
 
-function projectGame(data: Parameters<typeof processBots>[1], gameId: string | null, viewerId: string) {
+function projectGame(data: Parameters<typeof processAutomaticActions>[1], gameId: string | null, viewerId: string) {
   const state = restoreGameState(data.snapshot)
   if (gameId !== null && state.id !== gameId) return jsonError(500, readFailure)
   const {journal, turnSubmitted} = data as Record<string, unknown>

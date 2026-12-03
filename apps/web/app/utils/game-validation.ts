@@ -31,10 +31,10 @@ type Board = (typeof isBoardShape extends Validator<infer T> ? T : never) & {
   ejectedAssistant?: {assistantId: string} | null
 }
 const isEjectedAssistant = nullable(isObject({assistantId: isId}))
-const isBoard = (value: unknown): value is Board => isRecord(value) && isBoardShape(value) &&
+const isBoard = (value: unknown): value is Board => isRecord(value) &&
   (value.thirdPartitionReputationTokenId === undefined || nullable(isId)(value.thirdPartitionReputationTokenId)) &&
   (value.reputationTokenArtworkIds === undefined || nullable(isRecord)(value.reputationTokenArtworkIds)) &&
-  (value.ejectedAssistant === undefined || isEjectedAssistant(value.ejectedAssistant))
+  (value.ejectedAssistant === undefined || isEjectedAssistant(value.ejectedAssistant)) && isBoardShape(value)
 
 const isArtist = isObject({artistId: isId, genre: isGenre, category: isOneOf(['red', 'blue']),
   isOpen: isBoolean, fame: nullable(isCount), promotionLevel: isIntegerInRange(0, 5)})
@@ -47,10 +47,16 @@ const isArtistSetup = (value: unknown): value is ArtistSetup => isRecord(value) 
 const isMarketAssistant = isObject({cellId: isId, playerId: isUUID, assistantId: isId})
 const isReputationCell = isObject({cellId: isId, tokenId: isId, column: isColumn, genre: isGenre})
 const isLocationToken = isObject({locationId: isId, tokenId: isId})
+const isPlayerShape = isObject({id: isUUID, coins: isCount, influence: isIntegerInRange(0, 35), ticketsByColor: isTickets})
+const isOrderStatus = isOneOf(['WAITING', 'PENDING', 'REFRESH', 'REFUSAL', 'SUCCESS'])
+type Player = (typeof isPlayerShape extends Validator<infer T> ? T : never) &
+  {status?: 'WAITING' | 'PENDING' | 'REFRESH' | 'REFUSAL' | 'SUCCESS'}
+const isPlayer = (value: unknown): value is Player => isRecord(value) &&
+  (value.status === undefined || isOrderStatus(value.status)) && isPlayerShape(value)
 
-export const isPlayingProjection = isObject({
+const isPlayingProjectionShape = isObject({
   round: isCount,
-  players: isArrayOf(isObject({id: isUUID, coins: isCount, influence: isCount, ticketsByColor: isTickets})),
+  players: isArrayOf(isPlayer),
   playerBoards: isArrayOf(isBoard),
   artistMarket: isObject({slots: isArrayOf(isArtist)}),
   artistSetup: isObject({slots: isArrayOf(isArtistSetup)}),
@@ -74,7 +80,10 @@ export const isPlayingProjection = isObject({
   pendingStartingReputation: isBoolean,
 })
 
-export type PlayingProjection = typeof isPlayingProjection extends Validator<infer T> ? T : never
+export type PlayingProjection = (typeof isPlayingProjectionShape extends Validator<infer T> ? T : never) &
+  {ticketDiscard?: {B: number, R: number, W: number}}
+export const isPlayingProjection = (value: unknown): value is PlayingProjection => isRecord(value) &&
+  (value.ticketDiscard === undefined || isTickets(value.ticketDiscard)) && isPlayingProjectionShape(value)
 
 export const isAvailableMarketColumns = isArrayOf(isColumn)
 export const isTurnClock = nullable(isObject({playerId: isUUID, deadlineAt: isIntegerInRange(1, Number.MAX_SAFE_INTEGER)}))

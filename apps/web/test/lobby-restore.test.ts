@@ -39,6 +39,7 @@ const lobbySelector = '[aria-label="Лобби"]'
 
 beforeEach(() => {
   window.sessionStorage.clear()
+  window.history.replaceState(null, '', '/')
   api.profile = ref(null)
   api.invoke.mockReset().mockImplementation(async (name: string) => {
     if (name.startsWith('get-games') || name === 'start-game') return {data: null, error: null}
@@ -49,6 +50,44 @@ beforeEach(() => {
 })
 
 describe('WEB-015: восстановление лобби', () => {
+  it('после просмотра завершённой партии по ссылке открывает форму и создаёт новую комнату', async () => {
+    const newRoomId = '44444444-4444-4444-8444-444444444444'
+    window.history.replaceState(null, '', `/?gameId=${room.id}`)
+    api.profile.value = anna
+    api.invoke.mockImplementation(async (endpoint: string) => {
+      if (endpoint === `start-game?gameId=${room.id}`) return {error: null, data: {
+        gameId: room.id, creatorId: anna.id, stateVersion: 10,
+        projection: {
+          phase: 'finished', activePlayerId: null, winnerIds: [anna.id],
+          players: [anna, boris].map(user => ({id: user.id, name: user.display_name, kind: 'human'})),
+          privateGoals: {goalsByPlayer: {[anna.id]: {
+            curatorGoal: {id: 'CURATOR-01'}, dealerGoal: {id: 'DEALER-01'},
+          }}},
+        },
+      }}
+      if (endpoint === 'game-list') return {data: [], error: null}
+      if (endpoint === 'create-game') return {error: null, data: {
+        id: newRoomId, creator_id: anna.id, display_name: anna.display_name, seat_count: 3,
+        turnDurationMinutes: 3, occupiedSeats: [{user_id: anna.id}], hasPassword: false,
+      }}
+      if (endpoint === 'get-game-players') return {error: null, data: {
+        ...roster, gameId: newRoomId, creator_id: anna.id, turnDurationMinutes: 3, players: roster.players.slice(0, 1),
+      }}
+      throw new Error('Unexpected function ' + endpoint)
+    })
+    const view = mount(App)
+    await flushPromises()
+    await view.findAll('button').find(button => button.text() === 'Создать новую комнату')!.trigger('click')
+    expect(window.location.search).toBe('')
+    expect(view.find('[aria-label="Партия завершена"]').exists()).toBe(false)
+    const form = view.get('[aria-labelledby="create-room-title"] form')
+    await form.get('#countPlayers').setValue('3')
+    await form.trigger('submit')
+    await flushPromises()
+    expect(api.invoke).toHaveBeenCalledWith('create-game', expect.anything())
+    expect(view.find(lobbySelector).exists()).toBe(true)
+  })
+
   it.each([anna, boris])('восстанавливает лобби после загрузки профиля $display_name с текущими правами', async profile => {
     const view = mount(App)
     expect(api.invoke).not.toHaveBeenCalled()

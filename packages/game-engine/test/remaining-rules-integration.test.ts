@@ -75,9 +75,21 @@ describe('ARTWORK-006: end-of-turn starting reputation',()=>{
     expect(result.events.some(event=>event.type==='VisitorMoved')).toBe(false)
     expect(state).toEqual(before)
   })
-  it('removes the activated token when no legal ownership slot remains',()=>{
+  it('places the starting token in a free cell alongside an existing token',()=>{
     const base=activated(),playerId=base.players[0]!.id
-    const state={...base,playerBoards:base.playerBoards.map((board,index)=> index ? board : {...board,boardReputationTokens:{'BOARD-REP-R2-L':'REP-001'}})}
+    const existing=base.internationalMarket.remainingReputationTokenIds[0]!
+    const state={...base,playerBoards:base.playerBoards.map((board,index)=> index ? board : {...board,boardReputationTokens:{'BOARD-REP-R2-L':existing}})}
+    const visitorId=state.vestibuleVisitors.find(item=>item.playerId===playerId)!.vestibuleVisitor.id
+    expect(()=>resolveStartingReputation(state,playerId,{boardCellId:'BOARD-REP-R2-L',visitorId})).toThrow('Choose')
+    const result=resolveStartingReputation(state,playerId,{boardCellId:'BOARD-REP-R3-L',visitorId})
+    const activatedToken=Object.keys(state.playerBoards[0]!.reputationTokenArtworkIds!)[0]
+    expect(result.state.playerBoards[0]!.boardReputationTokens).toEqual({'BOARD-REP-R2-L':existing,'BOARD-REP-R3-L':activatedToken})
+    expect(state.playerBoards[0]!.boardReputationTokens).toEqual({'BOARD-REP-R2-L':existing})
+  })
+  it('removes the activated token when all reputation cells are occupied',()=>{
+    const base=activated(),playerId=base.players[0]!.id
+    const occupied=Object.fromEntries(setupComponentCatalog.boardReputationCells.map((cell,index)=>[cell.id,setupComponentCatalog.reputationTokenIds[index]!]))
+    const state={...base,playerBoards:base.playerBoards.map((board,index)=> index ? board : {...board,boardReputationTokens:occupied})}
     const result=resolveStartingReputation(state,playerId)
     expect(result.events).toEqual([{type:'ReputationTokenRemoved',playerId,tokenId:Object.keys(base.playerBoards[0]!.reputationTokenArtworkIds!)[0]}])
     expect(result.state.playerBoards[0]!.reputationTokenArtworkIds).toBeNull()

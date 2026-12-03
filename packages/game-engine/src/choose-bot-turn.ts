@@ -173,11 +173,14 @@ export function chooseBotTurn(state: GameState): ConfirmedTurnCommand | null {
       }
     }
     const visitorId = state.vestibuleVisitors.find(item => item.playerId === playerId)?.vestibuleVisitor.id
-    if (visitorId && !Object.keys(board.boardReputationTokens).length) {
-      const boardCellId = catalog.boardReputationCells.find(cell => cell.reward === 'INFLUENCE')!.id
-      for (const cell of state.internationalMarket.marketReputationCells.filter(cell =>
+    if (visitorId) {
+      const freeCells = catalog.boardReputationCells.filter(cell => !Object.hasOwn(board.boardReputationTokens, cell.id) &&
+        (board.thirdPartitionReputationTokenId === null || cell.reward !== 'HIRE-FREE'))
+      const boardCell = freeCells.find(cell => cell.reward === 'INFLUENCE') ??
+        freeCells.find(cell => cell.reward === 'COINS') ?? freeCells.find(cell => cell.reward !== 'VISITOR-ANY')
+      if (boardCell) for (const cell of state.internationalMarket.marketReputationCells.filter(cell =>
         columns.includes(cell.column) && !occupied.has(cell.cellId))) {
-        consider(market, {claimReputationToken: {...assistant, cellId: cell.cellId, boardCellId, visitorId}}, 4)
+        consider(market, {claimReputationToken: {...assistant, cellId: cell.cellId, boardCellId: boardCell.id, visitorId}}, 4)
       }
     }
   }

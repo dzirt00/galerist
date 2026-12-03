@@ -8,3 +8,9 @@ export function nextTurnChoice(fields: readonly ChoiceField[], values: Readonly<
       !field.options.some(option => option.value === value)
   })
 }
+
+export function selectedBagVisitor(fields: readonly ChoiceField[], values: Readonly<Record<string, string>>) {
+  const field = fields.find(item => item.id.endsWith('reward-visitor-type'))
+  const visitor = field?.options.find(option => option.value === values[field.id])
+  return visitor ? `Из мешочка в галерею · ${visitor.label}` : undefined
+}

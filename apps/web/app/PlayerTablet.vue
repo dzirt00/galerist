@@ -7,7 +7,8 @@ import GoalCards from './GoalCards.vue'
 import OrderRewardDetails from './OrderRewardDetails.vue'
 import ReputationToken from './ReputationToken.vue'
 import type {ChoiceField} from './TurnChoiceFields.vue'
-import {artistLabel, artistName, artworkLabel, locationLabel, orderCardDisplay, rewardIcons, rewardText, ticketColors} from './utils/game-labels'
+import {artistLabel, artistName, artworkGenreLabels, artworkLabel, locationLabel, orderCardDisplay, orderPlacementRewardLabel, rewardIcons, rewardText, ticketColors} from './utils/game-labels'
+import {coinLabel} from './utils/scoring-labels'
 import type {PlayingProjection} from './utils/game-validation'
 import type {GameView} from './utils/lobby-validation'
 
@@ -23,9 +24,11 @@ const optionByValue = computed(() => new Map(props.field?.options.map(option => 
 const artworkGenres = new Map(catalog.artworks.map(artwork => [artwork.id, artwork.genre]))
 const partitions = computed(() => Array.from({length: 4}, (_, index) => {
   const artwork = props.board.gallery.artworkSlots[index]
+  const genre = artwork && artworkGenres.get(artwork.artworkId)
   const pendingToken = Object.entries(props.board.reputationTokenArtworkIds ?? {}).find(([, artworkId]) => artworkId === artwork?.artworkId)?.[0]
-  return {number: index + 1, artwork, genre: artwork && artworkGenres.get(artwork.artworkId),
+  return {number: index + 1, artwork, genre, genreLabel: genre && artworkGenreLabels[genre],
     title: artwork && artworkLabel(artwork.artworkId), artist: artwork && artistName(artwork.artistId),
+    price: artwork && coinLabel(artwork.saleValue),
     token: pendingToken ?? (index === 2 ? props.board.thirdPartitionReputationTokenId : null)}
 }))
 const displayedPrices = computed(() => props.board.gallery.artworkSlots.filter(work => work !== null)
@@ -61,7 +64,8 @@ const orders = computed(() => catalog.boardOrderCells.map(cell => {
     status: order.orderStatus === 'completed' ? 'Выполнен' : order.orderStatus === 'unfulfilled' ? 'Открыт' : '',
     orderId: order.orderId, orderStatus: order.orderStatus,
     rewardSide: rewardSide === 'coins' || rewardSide === 'influence' ? rewardSide : undefined,
-    reward, assistant: order.assistant, hasAssistant: Boolean(order.assistant),
+    reward, placementReward: order.orderId === null ? orderPlacementRewardLabel(cell.position) : undefined,
+    assistant: order.assistant, hasAssistant: Boolean(order.assistant),
     expanded: expandedOrderSlot.value === cell.position, ...target(String(cell.position)),
   }
 }))
@@ -110,6 +114,8 @@ function toggleOrderDetails(slot: number) {
           <template v-if="partition.artwork">
             <slot name="artwork" :genre="partition.genre" />
             <strong>{{ partition.title }}</strong>
+            <small v-if="partition.genreLabel">{{ partition.genreLabel }}</small>
+            <small class="tablet-artwork-price">Цена продажи · {{ partition.price }}</small>
             <small>{{ partition.artist }}</small>
           </template>
           <div v-else class="tablet-empty-frame" aria-label="Свободная перегородка"><BoardIcon name="painting" /></div>
@@ -169,6 +175,10 @@ function toggleOrderDetails(slot: number) {
             <BoardIcon name="order" />
             <strong>{{ order.label }}</strong>
             <small v-if="order.status">{{ order.status }}</small>
+            <small v-if="order.placementReward" class="tablet-order-placement">
+              <span>За размещение</span>
+              <b>{{ order.placementReward }}</b>
+            </small>
             <small v-if="order.reward">{{ order.reward }}</small>
             <small v-if="order.assistant"><BoardIcon name="staff" /> Помощник</small>
           </component>

@@ -82,6 +82,10 @@ const closeGameSession = (message: string) => {
   url.searchParams.delete('gameId')
   window.history.replaceState(window.history.state, '', url)
 }
+const createGameAfterFinish = () => {
+  closeGameSession('')
+  openCreateForm()
+}
 const editState = (changeData: ChangeData) => {
   if (createdGame.value === null) return
   createdGame.value = {...createdGame.value, ...changeData}
@@ -273,7 +277,9 @@ onUnmounted(() => { restoreRequest++ })
     </main>
     <template v-else-if="profile">
       <p v-if="statusMessage" class="account-game-message" role="status">{{ statusMessage }}</p>
-      <GameSession v-if="gameSession" :key="gameSession.gameId" :initial-game="gameSession" :profile-id="profile.id" @cancelled="closeGameSession">
+      <GameSession
+        v-if="gameSession" :key="gameSession.gameId" :initial-game="gameSession" :profile-id="profile.id"
+        @cancelled="closeGameSession" @create-game="createGameAfterFinish">
         <template #account>
           <button type="button" :disabled="isSigningOut" @click="signOut">Выйти из аккаунта</button>
         </template>

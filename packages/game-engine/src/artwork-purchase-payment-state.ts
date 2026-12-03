@@ -10,6 +10,7 @@ import { applyTicketReward } from './ticket-reward-to-game-state.js'
 import { calculateArtworkSaleValue } from './artwork-sale-value.js'
 import { refillArtworkMarket } from './artwork-market-refill.js'
 import type { ExhibitedArtwork, PlayerBoard } from './player-boards.js'
+import { getArtworkPurchasePlacementError } from './turn-draft-choices.js'
 
 export interface ArtworkPurchasePaymentRequest {
   readonly playerId: PlayerId
@@ -82,22 +83,10 @@ export function validateArtworkPurchaseAvailability(
     throw new Error('Invalid ArtworkSlot');
   }
 
-  const getDuplicateArtworkArtist = getBoardPlayer.gallery.artworkSlots.find(slot => slot?.artistId === artistId)
-
-  if(getDuplicateArtworkArtist !== undefined) {
-    throw new Error(`player has artwork this artist ${ artistId }`);
-  }
   const slots = getBoardPlayer.gallery.artworkSlots;
-  const emptySlotsCount = slots.filter(el => el === null).length;
-  const hasMasterpiece = slots.some(el => el?.isMasterpiece);
-
-  if (emptySlotsCount === 0) {
-    throw new Error("Gallery is completely full");
-  }
-
-  if (emptySlotsCount === 1 && !hasMasterpiece && !(getBoardPlayer.contract?.artistId === getSlotArtist.artistId && getSlotArtist.isSuperstar)) {
-    throw new Error("Last slot can only be filled by a masterpiece");
-  }
+  const placementError = getArtworkPurchasePlacementError(slots, artistId,
+    getBoardPlayer.contract?.artistId === artistId && getSlotArtist.isSuperstar)
+  if (placementError) throw new Error(placementError)
 
   const getIndexArtist = state.artistSetup.slots.findIndex(el => el.artistId === artistId);
   if(getIndexArtist === -1 ) {

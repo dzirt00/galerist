@@ -3,8 +3,8 @@ import {computed, shallowRef, ref} from 'vue'
 import {confirmTurnDraft, createTurnDraft, updateTurnDraft, type ManagementTiming,
   type StartingLocationId, type VisitorMovementStep} from '@galerist/game-engine'
 import TurnChoiceFields, {type ChoiceField} from './TurnChoiceFields.vue'
-import {locationActions, turnChoices} from './utils/turn-choices'
-import {nextTurnChoice} from './utils/turn-interaction'
+import {turnChoices, turnChoicesAfterVisitorMovement} from './utils/turn-choices'
+import {nextTurnChoice, selectedBagVisitor} from './utils/turn-interaction'
 import {startingLocationLabels} from './utils/lobby-validation'
 import type {PlayingProjection} from './utils/game-validation'
 import type {PlayingAction} from './types/playing-action'
@@ -33,39 +33,57 @@ const dialog = ref<HTMLDialogElement>()
 const values = computed(() => selection.value.values)
 const selectedLocation = computed(() => values.value.location)
 const isEditing = computed(() => !props.locked)
+const managementRules = computed(() => turnChoices(props.projection, props.board, props.board.playerId, props.marketColumns, props.orderReveal))
+const rules = computed(() => {
+  if (values.value.timing !== 'before_location') return managementRules.value
+  const steps = selection.value.visitorSteps
+  if (values.value['management-type'] === 'visitors' && steps.length) {
+    return turnChoicesAfterVisitorMovement(props.projection, props.board, steps) ?? managementRules.value
+  }
+  if (values.value['management-type'] === 'order') {
+    const players = managementRules.value.playersAfterOrderIncome(values.value)
+    if (players) return turnChoices({...props.projection, players}, props.board, props.board.playerId, props.marketColumns)
+  }
+  return managementRules.value
+})
 const locations = Object.entries(startingLocationLabels) as [StartingLocationId, string][]
-const destinations = computed(() => locations.map(([id, label]) => ({
-  id, value: id, label, selected: id === values.value.location,
-  reason: id === props.board.galleristPosition ? 'Ваш галерист уже в этой локации.' : '',
-  disabled: !isEditing.value || id === props.board.galleristPosition,
-})))
+const destinations = computed(() => locations.map(([id, label]) => {
+  const selected = id === selectedLocation.value
+  const choices = rules.value.availableLocationActions(id, selected ? values.value : {})
+  return {id, value: id, label, selected, choices,
+    disabled: !isEditing.value || (!props.orderReveal && id === props.board.galleristPosition) || choices.length === 0}
+}))
 const destination = computed(() => destinations.value.find(item => item.selected && !item.disabled))
-const actions = computed(() => destination.value ? locationActions[destination.value.id] : [])
+const actions = computed(() => destination.value?.choices ?? [])
 const action = computed(() => actions.value.find(item => item.value === values.value.action))
-const rules = computed(() => turnChoices(props.projection, props.board, props.board.playerId, props.marketColumns, props.orderReveal))
 const actionFields = computed(() => action.value ? [...new Map(rules.value.actionFields(action.value.value, values.value)
   .map(item => [item.id, item])).values()] : [])
 const locationValues = computed(() => collectValues([...movementField.value, ...actionFields.value]))
-const locationCommand = computed(() => action.value ? rules.value.locationAction(action.value.value, locationValues.value) : undefined)
+const locationCommand = computed(() => action.value ? rules.value.locationAction(action.value.value, {
+  location: selectedLocation.value, timing: values.value.timing, 'management-type': values.value['management-type'],
+  'reward-assistant': values.value['reward-assistant'], ...locationValues.value,
+}) : undefined)
 const precedingAction = computed(() => values.value.timing === 'after_location' ? locationCommand.value : undefined)
-const movementField = computed<ChoiceField[]>(() => !props.orderReveal && props.board.galleristPosition in props.projection.assistantByLocation &&
+const movementField = computed<ChoiceField[]>(() => !props.orderReveal && destination.value && action.value &&
+  props.board.galleristPosition in props.projection.assistantByLocation &&
   props.projection.assistantByLocation[props.board.galleristPosition as StartingLocationId] === null
-  ? [{id: 'leave-assistant', label: 'Оставить помощника в прежней локации', options: rules.value.assistants}] : [])
+  ? [{id: 'leave-assistant', label: 'Оставить помощника в прежней локации',
+    ...rules.value.movementAssistantOptions(destination.value.id, action.value.value, values.value)}] : [])
 const revealsLocationOrders = computed(() => !props.orderReveal && action.value?.value === 'receiveOrder' && values.value['order-mode'] === 'REFRESH')
 const revealsRewardOrders = computed(() => Boolean(values.value.timing) && values.value['management-type'] === 'order' &&
   values.value['management-order-mode'] === 'REFRESH' &&
-  rules.value.managementFields(values.value, precedingAction.value).some(item => item.id === 'management-order-mode'))
+  managementRules.value.managementFields(values.value, precedingAction.value).some(item => item.id === 'management-order-mode'))
 const isRevealing = computed(() => revealsLocationOrders.value || revealsRewardOrders.value)
 const timingOptions = computed(() => [
   ...(!props.orderReveal ? [{value: 'before_location', label: 'До действия локации'}] : []),
   ...(!revealsLocationOrders.value && props.orderReveal?.allowsManagement !== false ? [{value: 'after_location', label: 'После действия локации'}] : []),
 ])
-const typeField: ChoiceField = {id: 'management-type', label: 'Действие управления', required: true,
-  options: [{value: 'visitors', label: 'Переместить посетителей'}, {value: 'order', label: 'Получить награду заказа'}]}
 const timing = computed(() => timingOptions.value.find(item => item.value === values.value.timing))
 const isMovingVisitors = computed(() => Boolean(timing.value) && values.value['management-type'] === 'visitors')
-const managementFields = computed(() => timing.value ? [typeField, ...rules.value.managementFields(values.value, precedingAction.value)] : [])
-const visitorOptions = computed(() => rules.value.movementVisitors(selection.value.visitorSteps, precedingAction.value))
+const typeField = computed<ChoiceField>(() => ({id: 'management-type', label: 'Действие управления', required: true,
+  options: managementRules.value.managementOptions(values.value, precedingAction.value)}))
+const managementFields = computed(() => timing.value ? [typeField.value, ...managementRules.value.managementFields(values.value, precedingAction.value)] : [])
+const visitorOptions = computed(() => managementRules.value.movementVisitors(selection.value.visitorSteps, precedingAction.value))
 const stepDescription = computed(() => selection.value.visitorSteps.map((step, index) => ({
   key: `${step.visitorId}/${step.destination}`,
   label: `${index + 1}. ${step.visitorId} → ${{plaza: 'площадь', vestibule: 'ваш вестибюль', gallery: 'ваша галерея'}[step.destination]}`,
@@ -87,24 +105,38 @@ const field = computed<ChoiceField | undefined>(() => {
   if (!isEditing.value || awaitingMain.value) return undefined
   if (mode.value === 'location') return primaryChoice.value
   if (mode.value !== 'management') return undefined
+  if (managementChoice.value?.id === 'management-type') return managementChoice.value
   if (showVisitorChoice.value) return {id: 'visitor-step', label: 'Кого переместить', required: true, options: visitorOptions.value.filter(option => option.available)}
   return managementChoice.value
 })
-const canPickManagement = computed(() => isEditing.value && timingOptions.value.length > 0)
+const timingButtons = computed(() => timingOptions.value.map(option => {
+  const selected = timing.value?.value === option.value
+  const after = option.value === 'after_location'
+  const candidates = managementRules.value.managementOptions({...withoutManagement(values.value), timing: option.value},
+    after ? locationCommand.value : undefined)
+  return {...option, selected, disabled: !isEditing.value || (after && Boolean(primaryChoice.value)) || candidates.length === 0}
+}))
+const canPickManagement = computed(() => timingButtons.value.some(option => !option.disabled))
+const canPickLocation = computed(() => isEditing.value && destinations.value.some(option => !option.disabled))
 const modes = computed(() => [
-  {value: 'location', label: 'Основное действие', selected: mode.value === 'location', disabled: !isEditing.value},
+  {value: 'location', label: 'Основное действие', selected: mode.value === 'location', disabled: !canPickLocation.value},
   {value: 'management', label: 'Управление', selected: mode.value === 'management', disabled: !canPickManagement.value},
 ])
-const timingButtons = computed(() => timingOptions.value.map(option => ({...option, selected: timing.value?.value === option.value})))
 const showManagement = computed(() => mode.value === 'management')
 const showMovement = computed(() => mode.value === 'location' && !destination.value)
 const showNoMode = computed(() => mode.value === null)
+const reputationMessage = computed(() => {
+  if (mode.value !== 'location' || props.orderReveal) return ''
+  const market = destinations.value.find(item => item.id === 'LOC-INTERNATIONAL_MARKET')
+  if (!market || (!market.selected && (!showMovement.value || !market.disabled))) return ''
+  return rules.value.reputationUnavailableReason(market.selected ? values.value : {})
+})
 const canRemoveManagement = computed(() => Boolean(timing.value) && isEditing.value)
 const canFinishMovement = computed(() => isEditing.value && showVisitorChoice.value && selection.value.visitorSteps.length > 0 && !invalidVisitorSteps.value)
 const canUndo = computed(() => isEditing.value && history.value.length > 0)
 const selectedValues = computed(() => ({...locationValues.value, ...collectValues(managementFields.value)}))
 const invalidVisitorSteps = computed(() => isMovingVisitors.value && selection.value.visitorSteps.some((step, index, steps) =>
-  !rules.value.movementVisitors(steps.slice(0, index), precedingAction.value)
+  !managementRules.value.movementVisitors(steps.slice(0, index), precedingAction.value)
     .some(option => option.available && option.value === step.visitorId && option.destination === step.destination)))
 const canConfirm = computed(() => isEditing.value && Boolean(destination.value && action.value) &&
   !(revealsLocationOrders.value && revealsRewardOrders.value) &&
@@ -113,12 +145,17 @@ const canConfirm = computed(() => isEditing.value && Boolean(destination.value &
 const summary = computed(() => {
   const movement = destination.value?.label
   const main = action.value?.label
-  const management = typeField.options.find(item => item.value === values.value['management-type'])?.label
+  const management = typeField.value.options.find(item => item.value === values.value['management-type'])?.label
+  const managementVisitor = selectedBagVisitor(managementFields.value, values.value)
+  const locationVisitor = selectedBagVisitor(actionFields.value, values.value)
   return [
     movement && {id: 'move', label: `Перемещение → ${movement}`},
     timing.value?.value === 'before_location' && management && {id: 'management', label: management},
+    timing.value?.value === 'before_location' && managementVisitor && {id: 'management-visitor', label: managementVisitor},
     main && {id: 'action', label: main},
+    locationVisitor && {id: 'location-visitor', label: locationVisitor},
     timing.value?.value === 'after_location' && management && {id: 'management', label: management},
+    timing.value?.value === 'after_location' && managementVisitor && {id: 'management-visitor', label: managementVisitor},
   ].filter(item => typeof item === 'object')
 })
 const confirmationButton = computed(() => isRevealing.value ? 'Открыть новые заказы' : 'Подтвердить ход')
@@ -163,18 +200,19 @@ function changeField(id: string, value: string) {
 }
 
 function setTiming(value: string) {
-  if (!isEditing.value || !timingOptions.value.some(option => option.value === value) || values.value.timing === value) return
+  if (!timingButtons.value.some(option => option.value === value && !option.disabled) || values.value.timing === value) return
   replace({values: {...withoutManagement(values.value), timing: value}, visitorSteps: []}, 'management')
 }
 
 function selectMode(value: string) {
   if (!isEditing.value) return
-  if (value === 'location') mode.value = 'location'
+  if (value === 'location' && canPickLocation.value) mode.value = 'location'
   if (value !== 'management' || !canPickManagement.value) return
-  if (timing.value) mode.value = 'management'
+  if (timingButtons.value.some(option => option.selected && !option.disabled)) mode.value = 'management'
   else {
     const preferred = primaryChoice.value ? 'before_location' : 'after_location'
-    const option = timingOptions.value.find(item => item.value === preferred) ?? timingOptions.value[0]
+    const available = timingButtons.value.filter(item => !item.disabled)
+    const option = available.find(item => item.value === preferred) ?? available[0]
     if (option) setTiming(option.value)
   }
 }
@@ -209,7 +247,8 @@ function confirm() {
   }})
   draft = updateTurnDraft(draft, {type: 'set_location_action', locationAction: actionCommand})
   if (timing.value) {
-    const managementAction = rules.value.managementAction(selectedValues.value, selection.value.visitorSteps)
+    const managementAction = managementRules.value.managementAction({...selectedValues.value, location: destination.value.id},
+      selection.value.visitorSteps, precedingAction.value)
     if (!managementAction) return
     draft = updateTurnDraft(draft, {type: 'set_management_action', timing: timing.value.value as ManagementTiming, managementAction})
   }
@@ -240,8 +279,9 @@ defineExpose({selectedLocation, selectedAction, field, modes, selectMode, change
       <p v-if="showNoMode">Выберите сверху, с какой части хода начать.</p>
       <p v-if="orderReveal">Новые заказы открыты. Выберите одну из новых карт или откажитесь.</p>
       <p v-if="showMovement">Ваш галерист может перейти в другую локацию на поле.</p>
+      <p v-if="reputationMessage" role="status">{{ reputationMessage }}</p>
       <div v-if="showManagement" class="turn-buttons" aria-label="Когда выполнить управление">
-        <button v-for="option in timingButtons" :key="option.value" type="button" :aria-pressed="option.selected" :disabled="locked" @click="setTiming(option.value)">{{ option.label }}</button>
+        <button v-for="option in timingButtons" :key="option.value" type="button" :aria-pressed="option.selected" :disabled="option.disabled" @click="setTiming(option.value)">{{ option.label }}</button>
       </div>
       <p v-if="awaitingMain">Завершите основное действие, чтобы выбрать управление после него.</p>
       <TurnChoiceFields v-if="field" :key="field.id" :field="field" :board-choices="boardChoices" @change="changeField" />

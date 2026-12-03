@@ -7,6 +7,10 @@ const FAME_CHECKPOINTS: readonly number[] = Object.freeze([
 const FAME_CHECKPOINTS_SET = new Set(FAME_CHECKPOINTS)
 const INVALID_INFLUENCE_SPEND_MESSAGE = 'Invalid influence spend'
 
+export function getInfluenceFameTargets(influence: number) {
+  return FAME_CHECKPOINTS.filter(target => target < influence)
+}
+
 /** Остаток влияния после оплаты действия локации при выдворении. */
 export function getEjectionLocationActionTargetInfluence(influence: number): number | null {
   if (!Number.isSafeInteger(influence) || influence < 1 || influence > MAX_INFLUENCE) return null

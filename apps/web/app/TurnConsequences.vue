@@ -2,8 +2,8 @@
 import {computed, ref} from 'vue'
 import {getEjectionLocationActionTargetInfluence, type VisitorMovementStep} from '@galerist/game-engine'
 import TurnChoiceFields, {type ChoiceField} from './TurnChoiceFields.vue'
-import {nextTurnChoice} from './utils/turn-interaction'
-import {locationActions, turnChoices} from './utils/turn-choices'
+import {nextTurnChoice, selectedBagVisitor} from './utils/turn-interaction'
+import {turnChoices} from './utils/turn-choices'
 import {locationLabel} from './utils/game-labels'
 import type {PlayingProjection} from './utils/game-validation'
 import type {ConsequenceAction} from './types/playing-action'
@@ -32,9 +32,8 @@ const rules = computed(() => turnChoices(props.projection, props.board, props.bo
   isRevealed.value ? props.orderReveal : undefined, ejectionInfluence.value))
 const canPay = computed(() => typeof ejectionInfluence.value === 'number')
 const methods = computed(() => [
-  {value: 'visitors', label: 'Переместить посетителей'},
-  {value: 'order', label: 'Получить награду заказа'},
-  ...(canPay.value ? [{value: 'location', label: 'Выполнить действие локации за влияние'}] : []),
+  ...rules.value.managementOptions({}),
+  ...(canPay.value && actionOptions.value.length ? [{value: 'location', label: 'Выполнить действие локации за влияние'}] : []),
 ])
 const isMovingVisitors = computed(() => Boolean(ejection.value) && values.value['management-type'] === 'visitors')
 const visitorOptions = computed(() => rules.value.movementVisitors(steps.value))
@@ -42,7 +41,7 @@ const stepRows = computed(() => steps.value.map(step => ({
   ...step, id: `${step.visitorId}/${step.destination}`,
   label: `${step.visitorId} → ${{plaza: 'площадь', vestibule: 'ваш вестибюль', gallery: 'ваша галерея'}[step.destination]}`,
 })))
-const actionOptions = computed(() => ejection.value ? locationActions[ejection.value.locationId] : [])
+const actionOptions = computed(() => ejection.value ? rules.value.availableLocationActions(ejection.value.locationId, values.value) : [])
 const fields = computed<ChoiceField[]>(() => {
   if (isRevealed.value) return rules.value.orderFields(values.value)
   if (props.mode === 'reputation') return rules.value.startingReputationFields(values.value)
@@ -73,6 +72,7 @@ const selections = computed(() => Object.fromEntries(fields.value.flatMap(field 
 const command = computed<ConsequenceAction | undefined>(() => {
   const selected = selections.value
   if (nextTurnChoice(fields.value, values.value) || needsMethod.value) return
+  if (ejection.value && !isRevealed.value && !methods.value.some(option => option.value === values.value['management-type'])) return
   if (isRevealed.value) {
     const orderAction = rules.value.orderActions(selected)?.[0]
     return orderAction && {type: 'finishEjectionOrderReveal', orderAction}
@@ -94,6 +94,7 @@ const command = computed<ConsequenceAction | undefined>(() => {
   return undefined
 })
 const canConfirm = computed(() => !props.locked && Boolean(command.value))
+const bagVisitor = computed(() => selectedBagVisitor(fields.value, values.value))
 const showDecline = computed(() => Boolean(ejection.value) && !isRevealed.value)
 const canDecline = computed(() => !props.locked && showDecline.value)
 const title = computed(() => ejection.value ? `Выдворение · ${locationLabel(ejection.value.locationId)}` : 'Стартовая репутация')
@@ -156,6 +157,7 @@ defineExpose({selectedLocation, selectedAction, field, modes, selectMode, change
       <p v-if="willRemoveToken">На планшете уже есть жетон репутации. Стартовый жетон будет удалён.</p>
       <p v-if="needsMethod">Выберите сверху способ разрешить выдворение.</p>
       <TurnChoiceFields v-if="field" :key="field.id" :field="field" :board-choices="boardChoices" @change="changeField" />
+      <p v-if="bagVisitor">{{ bagVisitor }}</p>
       <ol v-if="stepRows.length"><li v-for="step in stepRows" :key="step.id">{{ step.label }}</li></ol>
     </div>
     <div class="consequence-buttons">

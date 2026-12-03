@@ -1,4 +1,4 @@
-import { setupComponentCatalog, type MarketColumn } from './component-catalog.js'
+import { marketColumns, setupComponentCatalog, type MarketColumn } from './component-catalog.js'
 import { freezeTransition, type GameEvent, type GameTransition } from './game-events.js'
 import { applyInfluenceGainToPlayer } from './influence-gain-award.js'
 import { spendInfluenceForImmediatePayment } from './influence-spending-award.js'
@@ -7,6 +7,8 @@ import { applyOrderRewardEffect, type OrderRewardChoices } from './order-reward-
 import type { GameState, PlayerId } from './types.js'
 import { validateInternationalMarketState } from './international-market-validation.js'
 import { evaluateEndConditions } from './end-conditions.js'
+import { determineAvailableMarketColumns } from './turn-draft-choices.js'
+export { determineAvailableMarketColumns } from './turn-draft-choices.js'
 
 export interface MarketActionRequest {
   readonly playerId: PlayerId
@@ -23,17 +25,6 @@ export interface PlaceAuctionBidRequest extends MarketActionRequest {
   readonly targetInfluence?: number
 }
 
-/** Определяет доступные колонки по посетителям только собственного вестибюля (MARKET-001). */
-export function determineAvailableMarketColumns(state: Readonly<GameState>, playerId: PlayerId): readonly MarketColumn[] {
-  if (!state.players.some(player => player.id === playerId)) throw new Error('Invalid market player')
-  const visitors = state.vestibuleVisitors.filter(item => item.playerId === playerId).map(item => item.vestibuleVisitor.type)
-  const columns: MarketColumn[] = []
-  if (visitors.length > 0) columns.push(1)
-  if (state.config.playerCount !== 2 && visitors.includes('B') && visitors.includes('R')) columns.push(2)
-  if (visitors.includes('W') && (visitors.includes('B') || visitors.includes('R'))) columns.push(3)
-  return Object.freeze(columns)
-}
-
 /** Проверяет фазу, доступ к колонке, свободную ячейку и принадлежность выбранного помощника его источнику. */
 function validateAction(state: Readonly<GameState>, request: Readonly<MarketActionRequest>, column: MarketColumn): void {
   if (!request || typeof request !== 'object' || Array.isArray(request)) throw new Error('Invalid market request')
@@ -47,9 +38,16 @@ function validateAction(state: Readonly<GameState>, request: Readonly<MarketActi
     case 'office':
       if (!board.assistants.assistantOfficeIds.includes(request.assistantId)) throw new Error('Assistant unavailable in office')
       break
-    case 'location':
-      if (!board.locationAssistants.some(item => item.assistantId === request.assistantId)) throw new Error('Assistant unavailable at location')
+    case 'location': {
+      const location = Object.values(state.assistantByLocation).some(item =>
+        item?.playerId === request.playerId && item.assistantId === request.assistantId)
+      const recordedPlacement = board.locationAssistants.some(item => item.assistantId === request.assistantId)
+      if ((!location && !recordedPlacement) || state.internationalMarket.marketAssistants.some(item =>
+        item.playerId === request.playerId && item.assistantId === request.assistantId)) {
+        throw new Error('Assistant unavailable at location')
+      }
       break
+    }
     case 'ejected':
       if (state.phase === 'final_round' || board.ejectedAssistant?.assistantId !== request.assistantId
         || board.ejectedAssistant.displacedByPlayerId === request.playerId
@@ -63,7 +61,12 @@ function validateAction(state: Readonly<GameState>, request: Readonly<MarketActi
 
 /** Переносит помощника из офиса, локации или выдворения на рынок, сохраняя ставку либо null для репутации. */
 function placeAssistant(state: GameState, request: Readonly<MarketActionRequest>, bid: 1 | 3 | 6 | null): GameState {
+  const location = request.assistantSource === 'location' && setupComponentCatalog.startingLocationOrder.find(id => {
+    const occupant = state.assistantByLocation[id]
+    return occupant?.playerId === request.playerId && occupant.assistantId === request.assistantId
+  })
   return { ...state,
+    assistantByLocation: location ? { ...state.assistantByLocation, [location]: null } : state.assistantByLocation,
     playerBoards: state.playerBoards.map(board => {
       if (board.playerId !== request.playerId) return board
       const assistantOfficeIds = request.assistantSource === 'office'
@@ -81,7 +84,7 @@ function placeAssistant(state: GameState, request: Readonly<MarketActionRequest>
 /** Начисляет влияние колонки до оплаты действия, чтобы его можно было сразу использовать в платеже. */
 function receiveColumnInfluence(state: GameState, playerId: PlayerId, column: MarketColumn): GameTransition<GameState> {
   const player = state.players.find(item => item.id === playerId)!
-  const updated = applyInfluenceGainToPlayer(player, 4 - column)
+  const updated = applyInfluenceGainToPlayer(player, marketColumns[column].influence)
   return { state: { ...state, players: state.players.map(item => item.id === playerId ? updated : item) },
     events: [{ type: 'InfluenceReceived', playerId, gainedInfluence: updated.influence - player.influence }] }
 }
@@ -96,7 +99,6 @@ export function claimReputationToken(state: Readonly<GameState>, request: Readon
   if (!cell) throw new Error('Reputation cell unavailable')
   validateAction(state, request, cell.column)
   const board = state.playerBoards.find(item => item.playerId === request.playerId)!
-  if (Object.keys(board.boardReputationTokens).length > 0) throw new Error('Player already owns a market reputation token')
   const artworkIds = [...board.soldArtworkIds, ...board.gallery.artworkSlots.flatMap(item => item ? [item.artworkId] : [])]
   if (!artworkIds.some(id => setupComponentCatalog.artworks.some(artwork => artwork.id === id && artwork.genre === cell.genre))) {
     throw new Error('Reputation genre requires acquired artwork')

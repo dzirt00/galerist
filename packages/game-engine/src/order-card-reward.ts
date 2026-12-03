@@ -50,9 +50,10 @@ export function orderCardReward(
     throw new Error('Selected assistant must be in the player office')
   }
   if (assistantSource === 'location') {
-    const placement = board.locationAssistants.find(item => item.assistantId === assistantId)
-    const occupant = placement && state.assistantByLocation[placement.locationId]
-    if (!placement || occupant?.playerId !== playerId || occupant.assistantId !== assistantId) {
+    const atLocation = Object.values(state.assistantByLocation).some(occupant =>
+      occupant?.playerId === playerId && occupant.assistantId === assistantId)
+    if (!atLocation || state.internationalMarket.marketAssistants.some(item =>
+      item.playerId === playerId && item.assistantId === assistantId)) {
       throw new Error('Selected assistant must be at the player location')
     }
   } else if (assistantSource === 'ejected') {

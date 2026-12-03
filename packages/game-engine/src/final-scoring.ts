@@ -196,12 +196,18 @@ export function advanceFinalScoring(state: GameState, choice?: Readonly<AuctionA
     case 'reputation': {
       for (const board of state.playerBoards) {
         const tokens = Object.values(board.boardReputationTokens)
-        if (tokens.length > 1) throw new Error('Only one reputation token per player')
         if (!tokens.length) continue
-        const reward = reputationReward(state, board.playerId, tokens[0]!)
+        let coins = 0
+        let influence = 0
+        // REP-001 использует влияние до начисления наград остальных жетонов.
+        for (const token of tokens) {
+          const reward = reputationReward(state, board.playerId, token)
+          coins += reward.coins
+          influence += reward.influence
+        }
         const previous = next.players.find(item => item.id === board.playerId)!.influence
-        award(board.playerId, reward.coins, reward.influence)
-        events.push({ type: 'ReputationTokensScored', playerId: board.playerId, coinsAwarded: reward.coins,
+        award(board.playerId, coins, influence)
+        events.push({ type: 'ReputationTokensScored', playerId: board.playerId, coinsAwarded: coins,
           // В событие попадает фактическое изменение после ограничения шкалы значением 35.
           influenceAwarded: next.players.find(item => item.id === board.playerId)!.influence - previous })
       }

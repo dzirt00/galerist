@@ -6,6 +6,10 @@ import { deepFreeze, type VisitorInstance } from "./component-catalog.js";
 
 export type ArtworkPurchaseType = 'regular' | 'contract'
 
+export function calculateArtworkPurchaseCost(purchaseType: ArtworkPurchaseType, initialFame: number, currentFame: number) {
+  return purchaseType === 'contract' ? initialFame : currentFame
+}
+
 export interface ApplyArtworkPurchaseInput {
   readonly player: Readonly<PlayerState>
   readonly openArtwork: Readonly<OpenArtworkSlot>
@@ -42,7 +46,7 @@ export function applyArtworkPurchaseCostAndMoveVisitors(
 ): ArtworkPurchasePaymentResult {
 
   let copyPlayer = { ...input.player }
-  const cost = ( input.purchaseType === 'contract' ) ? input.artistInitialFame : input.artistCurrentFame
+  const cost = calculateArtworkPurchaseCost(input.purchaseType, input.artistInitialFame, input.artistCurrentFame)
 
   // Оплата завершается до подготовки перемещения: любой отказ оставляет работу
   // и площадь без изменений и не возвращает частично применённый результат.

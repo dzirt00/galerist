@@ -93,6 +93,13 @@ export function deepFreeze<T>(value: T): Readonly<T> {
   return value
 }
 
+export const marketColumns = deepFreeze({
+  1: {influence: 3, playerCounts: [2, 3, 4], visitorRequirements: [['W', 'B', 'R']]},
+  2: {influence: 2, playerCounts: [3, 4], visitorRequirements: [['B'], ['R']]},
+  3: {influence: 1, playerCounts: [2, 3, 4], visitorRequirements: [['W'], ['B', 'R']]},
+} as const satisfies Record<MarketColumn, {influence: number, playerCounts: readonly (2 | 3 | 4)[],
+  visitorRequirements: readonly (readonly VisitorType[])[]}>)
+
 const APPROVED_COMPONENTS_VERSION = 'components-transcription-2026-09-15-v4'
 
 const artistRows: readonly [ArtworkGenre, ArtistCategory, number, number][] = [
@@ -152,7 +159,9 @@ export const setupComponentCatalog: Readonly<SetupComponentCatalog> = deepFreeze
     ['MARKET-BID-C1-B3', 1, 3, 'HIRE-FREE'], ['MARKET-BID-C2-B3', 2, 3, 'INFLUENCE'], ['MARKET-BID-C3-B3', 3, 3, 'COINS'],
     ['MARKET-BID-C1-B6', 1, 6, 'VISITOR-ANY'], ['MARKET-BID-C2-B6', 2, 6, 'COINS'], ['MARKET-BID-C3-B6', 3, 6, 'INFLUENCE'],
   ].map(([id, column, bid, reward]) => ({ id: id as string, column: column as MarketColumn, bid: bid as 1 | 3 | 6, reward: reward as RewardId })),
-  marketReputationCells: ['D', 'P', 'S', 'A'].flatMap(genre => [1, 2, 3].map(column => ({ id: `MARKET-REP-C${column}-${genre}`, column: column as MarketColumn, genre: genre as ArtworkGenre, playerCounts: column === 2 ? [3, 4] : [2, 3, 4] }))),
+  marketReputationCells: (['D', 'P', 'S', 'A'] as const).flatMap(genre => ([1, 2, 3] as const).map(column => ({
+    id: `MARKET-REP-C${column}-${genre}`, column, genre, playerCounts: marketColumns[column].playerCounts,
+  }))),
   marketReputationPlacementOrder: ['D', 'P', 'S', 'A'].flatMap(genre => [1, 2, 3].map(column => `MARKET-REP-C${column}-${genre}`)),
   hireQueue: [[1, 1, null], [2, 2, 'TICKET-B'], [3, 2, 'TICKET-R'], [4, 3, 'INFLUENCE'], [5, 3, null], [6, 4, 'TICKET-ANY'], [7, 5, null], [8, 6, 'COINS']].map(([position, cost, reward]) => ({ id: `BOARD-HIRE-${position}`, position: position as number, cost: cost as number, reward: reward as RewardId | null })),
   boardReputationCells: [

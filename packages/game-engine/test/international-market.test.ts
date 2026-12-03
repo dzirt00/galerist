@@ -1,6 +1,6 @@
 import { expectRestoredFixture } from './helpers.js'
 import { describe, expect, it } from 'vitest'
-import { claimReputationToken, determineAvailableMarketColumns, placeAuctionBid, projectEventsForViewer,
+import { applyTurn, claimReputationToken, determineAvailableMarketColumns, placeAuctionBid, projectEventsForViewer,
   projectGameForViewer, restoreGameState, setupComponentCatalog,
   type GameState, type ClaimReputationTokenRequest, type PlaceAuctionBidRequest, type SetupTicketColor } from '../src/index.js'
 import { createGameState, startGameAfterSetup, withGameEndConditions } from './helpers.js'
@@ -129,6 +129,34 @@ describe('MARKET-004/005 auction bids', () => {
 })
 
 describe('MARKET-002/003 reputation', () => {
+  it('uses a board location assistant on a turn that claims reputation from a sold artwork', () => {
+    const state = fixture()
+    if (state.phase !== 'regular_play') throw new Error('Expected regular play')
+    const input = {
+      ...state,
+      activePlayerId: 'player-1',
+      playerBoards: state.playerBoards.map(board => board.playerId === 'player-1'
+        ? {...board, galleristPosition: 'LOC-MEDIA_CENTER' as const} : board),
+    }
+    const before = structuredClone(input)
+    const request = {...reputationRequest(input), assistantSource: 'location' as const}
+    const result = applyTurn(input, {
+      type: 'perform_turn',
+      playerId: 'player-1',
+      movement: {category: 'movement', locationId: 'LOC-INTERNATIONAL_MARKET', assistantId: request.assistantId},
+      locationAction: {category: 'location_action', claimReputationToken: request},
+    })
+    expect(result.state.assistantByLocation['LOC-MEDIA_CENTER']).toBeNull()
+    expect(result.state.internationalMarket.marketAssistants[0]).toMatchObject({
+      playerId: 'player-1', assistantId: request.assistantId, cellId: request.cellId, bid: null,
+    })
+    expect(result.events).toContainEqual(expect.objectContaining({type: 'ReputationTokenClaimed'}))
+    expect(() => placeAuctionBid(result.state, {...bidRequest(result.state), assistantSource: 'location'}))
+      .toThrow('Assistant unavailable at location')
+    expect(input).toEqual(before)
+    expectPublic(result.state, result.events)
+  })
+
   for (const column of [1, 2, 3]) {
     it.each(setupComponentCatalog.genreOrder)(`column ${column} genre %s allows sold artwork`, genre => {
       const state = fixture()
@@ -145,10 +173,23 @@ describe('MARKET-002/003 reputation', () => {
       expect(result.state.plazaVisitors.at(-1)?.id).toBe(request.visitorId)
       expect(result.events.map(item => item.type)).toEqual(['InfluenceReceived', 'ReputationTokenClaimed', 'BoardRewardClaimed', 'CoinsReceived', 'VisitorMoved', 'AssistantPlacedOnMarket'])
       expectPublic(result.state, result.events)
-      expect(() => claimReputationToken(result.state, { ...reputationRequest(result.state, 1, genre === 'D' ? 'P' : 'D'),
-        assistantId: 'ASSISTANT-2', visitorId: 'vestibule-1', boardCellId: 'BOARD-REP-R3-L' })).toThrow(/already owns/)
     })
   }
+  it('keeps the first token and claims another using a free cell', () => {
+    const state = fixture()
+    const first = claimReputationToken(state, reputationRequest(state)).state
+    const request = {...reputationRequest(first, 1, 'P'), assistantId: 'ASSISTANT-2', visitorId: 'vestibule-1'}
+    const before = structuredClone(first)
+    expect(() => claimReputationToken(first, request)).toThrow('Board reputation cell unavailable')
+    const second = claimReputationToken(first, {...request, boardCellId: 'BOARD-REP-R3-L'})
+    const token = first.internationalMarket.marketReputationCells.find(item => item.cellId === request.cellId)!.tokenId
+    expect(second.state.playerBoards[0]!.boardReputationTokens).toEqual({
+      ...first.playerBoards[0]!.boardReputationTokens, 'BOARD-REP-R3-L': token,
+    })
+    expect(second.state.internationalMarket.marketAssistants).toHaveLength(2)
+    expect(first).toEqual(before)
+    expectPublic(second.state, second.events)
+  })
   it.each(setupComponentCatalog.boardReputationCells)('uses the player choice $id and its reward', cell => {
     const state = fixture()
     const result = claimReputationToken(state, reputationRequest(state, 1, 'D', cell.id))

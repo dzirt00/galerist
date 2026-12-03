@@ -11,7 +11,7 @@ import {getFunctionError, isGameEndedError} from './utils/api-errors'
 import {isStateVersion, readGameView, startingLocationLabels, type GameView, type StartingLocationId} from './utils/lobby-validation'
 import {isRecord} from './utils/validation'
 
-const emit = defineEmits<{cancelled: [message: string]}>()
+const emit = defineEmits<{cancelled: [message: string], createGame: []}>()
 const props = defineProps<{initialGame: GameView, profileId: string}>()
 const {$supabase} = useNuxtApp()
 const store = useGameSessionStore(createPinia())
@@ -28,11 +28,13 @@ const isConnected = ref(false)
 const isSendingTimeoutDecision = ref(false)
 const readFallback = 'Не удалось обновить партию. Попробуйте ещё раз.'
 const commandFallback = 'Не удалось подтвердить команду. Попробуйте ещё раз.'
+const handoffFallback = 'Ход сохранён, но передать его не удалось. Попробуйте ещё раз.'
 
 type Action = {type: 'chooseStartingLocation', locationId: StartingLocationId} |
   {type: 'chooseBotStartingLocation'} | {type: 'startGame'} | PlayingAction
 type Request = {gameId: string, clientTurnId: string, stateVersion: number, actions: [Action]}
 const pendingRequest = shallowRef<Request | null>(null)
+const attemptedHandoffVersion = ref<number>()
 
 const isSetup = computed(() => game.value.phase === 'setup')
 const isFinished = computed(() => game.value.phase === 'finished')
@@ -42,7 +44,7 @@ const chooser = computed(() => {
   return view.phase === 'setup' ? view.players.find(player => player.id === view.currentStartingLocationPlayerId) : undefined
 })
 const activePlayer = computed(() => game.value.players.find(player => player.id === game.value.activePlayerId))
-const tableGame = computed(() => game.value.phase !== 'setup' && game.value.board ? game.value : null)
+const tableGame = computed(() => game.value.board ? game.value : null)
 const networkStatus = computed(() => {
   if (isFinished.value) return 'Партия доступна для просмотра'
   if (isSubmitting.value) return 'Подтверждаем команду…'
@@ -65,6 +67,13 @@ const setupMessage = computed(() => {
 })
 const canSubmit = computed(() => !isSubmitting.value && pendingRequest.value === null && !game.value.turnTimeout)
 const canRetry = computed(() => pendingRequest.value !== null && !isSubmitting.value)
+const canAdvanceSavedTurn = computed(() => {
+  const view = game.value
+  if (view.phase !== 'regular_play' && view.phase !== 'ending_current_round' && view.phase !== 'final_round') return false
+  return canSubmit.value && Boolean(view.board) && view.activePlayerId === props.profileId && view.turnSubmitted &&
+    !view.orderReveal && !view.board?.pendingStartingReputation && !view.board?.pendingEjectionOpportunity
+})
+const canRetryHandoff = computed(() => canAdvanceSavedTurn.value && attemptedHandoffVersion.value === game.value.stateVersion)
 const canStart = computed(() => showStart.value && canSubmit.value)
 const canSelectBotLocation = computed(() => showBotChoice.value && canSubmit.value)
 const canSelectLocation = computed(() => canChoose.value && canSubmit.value)
@@ -84,6 +93,10 @@ let refreshQueued = false
 let timer: ReturnType<typeof setInterval> | undefined
 let deadlineTimer: ReturnType<typeof setTimeout> | undefined
 let channel: ReturnType<typeof $supabase.channel> | undefined
+
+function createGame() {
+  if (active && isFinished.value) emit('createGame')
+}
 
 async function refresh() {
   if (!active) return
@@ -138,6 +151,12 @@ const retry = () => {
   if (canRetry.value && pendingRequest.value) void send(pendingRequest.value)
 }
 
+function advanceSavedTurn() {
+  if (!active || !canAdvanceSavedTurn.value) return
+  attemptedHandoffVersion.value = game.value.stateVersion
+  submit({type: 'advanceTurn'})
+}
+
 function submit(action: Action) {
   try {
     const request: Request = {gameId, clientTurnId: crypto.randomUUID(), stateVersion: game.value.stateVersion, actions: [action]}
@@ -171,13 +190,14 @@ async function decideTimeout(decision: 'cancel' | 'replace' | 'resume') {
 }
 
 async function send(request: Request) {
+  const fallback = request.actions[0].type === 'advanceTurn' ? handoffFallback : commandFallback
   isSubmitting.value = true
   commandError.value = ''
   try {
     const {data, error} = await $supabase.functions.invoke('submit-action', {body: request})
     if (!active) return
     if (error) {
-      const failure = await getFunctionError(error, commandFallback)
+      const failure = await getFunctionError(error, fallback)
       if (!active) return
       if (failure.gameId === gameId && isGameEndedError(failure)) {
         emit('cancelled', failure.message)
@@ -194,7 +214,7 @@ async function send(request: Request) {
     }
     const view = readGameView(data, gameId, props.profileId)
     if (!view || view.stateVersion !== request.stateVersion + 1) {
-      commandError.value = commandFallback
+      commandError.value = fallback
       return
     }
     store.acceptView(view)
@@ -202,7 +222,7 @@ async function send(request: Request) {
     // A replay can return an earlier confirmed result after a lost response.
     void refresh()
   } catch {
-    if (active) commandError.value = commandFallback
+    if (active) commandError.value = fallback
   } finally {
     if (active) isSubmitting.value = false
   }
@@ -238,6 +258,9 @@ onMounted(() => {
   document.addEventListener('visibilitychange', refreshWhenVisible)
   timer = setInterval(() => { void refresh() }, 30_000)
   scheduleDeadlineCheck()
+  watch([() => game.value.stateVersion, canAdvanceSavedTurn, isReading], ([version, canAdvance, reading]) => {
+    if (canAdvance && !reading && attemptedHandoffVersion.value !== version) advanceSavedTurn()
+  }, {immediate: true})
 })
 
 watch(() => game.value.turnClock?.deadlineAt, scheduleDeadlineCheck)
@@ -278,6 +301,8 @@ onUnmounted(() => {
       :network-status="networkStatus"
       :locked="!canSubmit"
       @confirm-turn="submitTurn"
+      @create-game="createGame"
+      @choose-starting-location="chooseLocation"
     >
       <template #navigation>
         <a :href="gameLink">Ссылка на партию</a>
@@ -285,10 +310,19 @@ onUnmounted(() => {
       </template>
       <template #feedback>
         <GameSessionFeedback :command-error="commandError" :refresh-error="refreshError" :can-retry="canRetry" @retry="retry" @refresh="refresh" />
+        <button v-if="canRetryHandoff" type="button" @click="advanceSavedTurn">Повторить передачу хода</button>
+      </template>
+      <template #setup>
+        <h3>Стартовая локация</h3>
+        <p role="status">{{ setupMessage }}</p>
+        <p>Поставив галериста, вы получите жетон репутации этой локации. Награда жетона начисляется при финальном подсчёте.</p>
+        <button v-if="showBotChoice" type="button" :disabled="!canSelectBotLocation" @click="chooseBotLocation">Назначить локацию боту</button>
+        <button v-if="showStart" type="button" :disabled="!canStart" @click="startGame">Начать обычную игру</button>
       </template>
     </GameTable>
     <template v-else>
     <h2>{{ title }}</h2>
+    <button v-if="isFinished" type="button" @click="createGame">Создать новую комнату</button>
     <p>Версия партии {{ game.stateVersion }}</p>
     <ul aria-label="Участники партии">
       <li v-for="player in game.players" :key="player.id">{{ player.name }}</li>

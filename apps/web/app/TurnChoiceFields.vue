@@ -11,6 +11,7 @@ export interface ChoiceField {
   label: string
   options: readonly ChoiceOption[]
   required?: boolean
+  description?: string
 }
 
 const props = defineProps<{field: ChoiceField, disabled?: boolean, boardChoices?: readonly string[]}>()
@@ -24,6 +25,7 @@ const canSkip = computed(() => !props.field.required)
 <template>
   <fieldset class="turn-choice" :data-choice="field.id" :disabled="disabled">
     <legend>{{ field.label }}</legend>
+    <p v-if="field.description">{{ field.description }}</p>
     <p v-if="hasBoardChoices">Нажмите на подсвеченный элемент поля.</p>
     <p v-if="!hasOptions">Сейчас нет доступных вариантов.</p>
     <button v-for="option in options" :key="option.value" type="button" class="turn-choice-option" :data-value="option.value" @click="emit('change', field.id, option.value)">

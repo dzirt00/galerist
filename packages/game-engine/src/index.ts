@@ -1,5 +1,5 @@
 export * from './types.js'
-export { resolveStartingReputation, type StartingReputationRequest } from './starting-reputation.js'
+export { hasPendingStartingReputation, resolveStartingReputation, type StartingReputationRequest } from './starting-reputation.js'
 export { advanceFinalScoring, determineAuctionOrder, calculateGoalCardCoins, getFinalAuctionChoice } from './final-scoring.js'
 export { applyArtworkSaleToGameState, type ArtworkSaleRequest } from './artwork-sale-state.js'
 export { getAvailableArtworkSales } from './available-artwork-sales.js'
@@ -86,7 +86,10 @@ export {prepareTicketOffice, type PreparedTicketOffice} from './setup-tickets.js
 export { calculateArtworkPurchaseFameGain } from './artwork-purchase-fame.js'
 export { calculateArtworkSaleValue } from './artwork-sale-value.js'
 export { applyTurn } from './apply-turn.js'
-export { getTurnDraftVisitorMovementOptions, getTurnDraftRewardOrders } from './turn-draft-choices.js'
+export { getTurnDraftVisitorMovementOptions, getTurnDraftRewardOrders, previewTurnDraftVisitorMovement } from './turn-draft-choices.js'
+export { getTurnDraftPaymentOptions, getTurnDraftFameOptions, hasCollectorCapacity } from './turn-draft-choices.js'
+export { getArtworkPurchasePlacementError } from './turn-draft-choices.js'
+export { calculateArtworkPurchaseCost } from './artwork-purchase-payment.js'
 export {
   curatorGoals,
   dealerGoals,
@@ -103,6 +106,7 @@ export {
 export {prepareMasterpieceAuction, type PreparedMasterpieceAuction} from './setup-masterpieces.js'
 export {
   setupComponentCatalog,
+  marketColumns,
   type ArtistCategory,
   type ArtworkGenre,
   type MarketColumn,

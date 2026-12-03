@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed} from 'vue'
 import {setupComponentCatalog as catalog} from '@galerist/game-engine'
-import {rewardText} from './utils/game-labels'
+import {galleryIncomeText, rewardText} from './utils/game-labels'
 
 const props = defineProps<{
   orderId: string
@@ -9,8 +9,7 @@ const props = defineProps<{
   rewardSide?: 'coins' | 'influence'
   hasAssistant?: boolean
 }>()
-const coins = '2 монеты за каждого инвестора в вашей галерее + 1 монета за каждого коллекционера.'
-const influence = '2 влияния за каждую знаменитость в вашей галерее + 1 влияние за каждого коллекционера.'
+const {coins, influence} = galleryIncomeText
 const explanations: Record<string, string> = {
   COINS: coins,
   INFLUENCE: influence,

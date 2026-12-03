@@ -1,5 +1,5 @@
 import {advanceFinalScoring, advanceTurn, applyEjectionLocationAction, applyEjectionOrderReward, applyEjectionVisitorMovement,
-  applyTurn, chooseBotStartingLocation, chooseStartingLocation, declineEjectionOpportunity, getFinalAuctionChoice,
+  applyTurn, chooseBotStartingLocation, chooseStartingLocation, declineEjectionOpportunity, getFinalAuctionChoice, hasPendingStartingReputation,
   resolveStartingReputation, restoreGameState, startGame} from '@galerist/game-engine'
 import {gameCancellationResponse} from '../_shared/game-cancellation.ts'
 import {gameResponse, gameView} from '../_shared/game-response.ts'
@@ -128,6 +128,13 @@ Deno.serve(withAuthenticatedRequest('POST', failure, async (request, {user, crea
         transition = applyTurn(state, finishOrderReveal(reveal, intent.orderAction, intent.management))
         break
     }
+    const completesAction = intent.type === 'perform_turn' || intent.type === 'finishOrderReveal' ||
+      intent.type === 'resolveStartingReputation' || (isEjection && intent.type !== 'revealEjectionOrders')
+    if (completesAction && prepared.data.automaticTurnAdvance === true &&
+      !transition.state.pendingEjectionOpportunity && !hasPendingStartingReputation(transition.state)) {
+      const next = advanceTurn(transition.state)
+      transition = {state: next.state, events: [...transition.events, ...next.events]}
+    }
   } catch (error) {
     if (!isSetupAction) {
       const reason = error instanceof Error ? turnRejectionReasons.get(error.message) : undefined
@@ -203,7 +210,11 @@ const turnRejectionReasons = new Map([
   ['Market column unavailable', 'Эта колонка рынка недоступна с текущими посетителями вестибюля.'],
   ['Market cell occupied', 'Клетку рынка уже заняли.'],
   ['Reputation genre requires acquired artwork', 'Для этого ряда нужна приобретённая работа соответствующего жанра.'],
-  ['Player already owns a market reputation token', 'Вы уже получили жетон репутации международного рынка.'],
+  ['Board reputation cell unavailable', 'Выберите свободную клетку репутации на планшете.'],
+  ['Assistant unavailable in office', 'Выбранного помощника больше нет в вашем офисе.'],
+  ['Assistant unavailable at location', 'Выбранный помощник больше не находится на вашей локации.'],
+  ['Selected assistant must be at the player location', 'Выбранный помощник больше не находится на вашей локации.'],
+  ['Selected visitor must be in player vestibule', 'Выберите посетителя из своего вестибюля.'],
   ['Collector capacity exceeded', 'В вашей галерее нет места для ещё одного коллекционера.'],
   ['Selected visitor is unavailable in the permitted source', 'Выбранный посетитель недоступен.'],
   ['Insufficient influence for promotion', 'Для следующего уровня рекламы нужно больше влияния.'],

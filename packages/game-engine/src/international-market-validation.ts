@@ -39,7 +39,6 @@ export function validateInternationalMarketState(state: Readonly<GameState>): vo
     if (!board.boardReputationTokens || typeof board.boardReputationTokens !== 'object' || Array.isArray(board.boardReputationTokens)
       || !Array.isArray(board.locationAssistants) || board.ejectedAssistant === undefined) fail()
     const entries = Object.entries(board.boardReputationTokens)
-    if (entries.length > 1) fail()
     // Жетон планшета может быть стартовым и не требовать помощника на рынке; обратное несоответствие запрещено.
     if (market.marketAssistants.filter(item => item.playerId === board.playerId && item.bid === null).length > entries.length) fail()
     if (board.thirdPartitionReputationTokenId !== null) addToken(board.thirdPartitionReputationTokenId)

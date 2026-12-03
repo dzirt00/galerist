@@ -22,8 +22,9 @@ Deno.test('start-game uses the engine on the server and projects the saved setup
   let expired = false
   let stateVersion = 0
   let turnSubmitted = false
+  let completedTurnJournal: unknown
   let inactive = false
-  const botActions: string[] = []
+  const automaticActions: string[] = []
 
   Deno.serve = ((value: typeof handler) => { handler = value }) as unknown as typeof Deno.serve
   try {
@@ -46,13 +47,13 @@ Deno.test('start-game uses the engine on the server and projects the saved setup
           return Response.json({outcome: 'cancelled', code: 'GAME_INACTIVE', gameId})
         }
         return Response.json(snapshot && players.some(player => player.id === body.p_user_id)
-          ? {snapshot, stateVersion, creatorId: owner, turnSubmitted} : null)
+          ? {snapshot, stateVersion, creatorId: owner, turnSubmitted, automaticTurnAdvance: true, journal: completedTurnJournal} : null)
       }
       if (path.endsWith('/submit_bot_action')) {
-        assert.equal(body.p_user_id, member)
+        assert.equal(body.p_user_id, restoreGameState(snapshot).activePlayerId)
         assert.equal(body.p_state_version, stateVersion)
         const type = body.p_actions[0].type
-        botActions.push(type)
+        automaticActions.push(type)
         snapshot = restoreGameState(body.p_snapshot)
         stateVersion++
         turnSubmitted = type !== 'advanceTurn'
@@ -103,6 +104,7 @@ Deno.test('start-game uses the engine on the server and projects the saved setup
     assert.deepEqual(first.projection.config, {playerCount: 2})
     assert.deepEqual(first.projection.privateGoals.goalsByPlayer, {[owner]: state.privateGoals.goalsByPlayer[owner]})
     assert.deepEqual(first.projection.visitorBag, {visitorCount: state.visitorBag.visitors.length})
+    assert.deepEqual(first.projection.internationalMarket.locationReputationTokens, state.internationalMarket.locationReputationTokens)
     assert.equal('snapshot' in first, false)
     const second = await (await get(member)).json()
     assert.deepEqual(second.projection.privateGoals.goalsByPlayer, {[member]: state.privateGoals.goalsByPlayer[member]})
@@ -111,6 +113,27 @@ Deno.test('start-game uses the engine on the server and projects the saved setup
     assert.deepEqual(await restored.json(), second)
     assert.deepEqual(await (await post(owner)).json(), first)
     assert.equal(writes, 1)
+
+    let prepared = state
+    while (prepared.currentStartingLocationPlayerId !== null) {
+      prepared = chooseStartingLocation(prepared, prepared.currentStartingLocationPlayerId, prepared.availableStartingLocationIds[0]).state
+    }
+    const playing = startGame(prepared).state
+    snapshot = playing
+    turnSubmitted = true
+    const resumed = await (await get(member)).json()
+    assert.equal(resumed.stateVersion, 1)
+    assert.deepEqual(automaticActions, ['advanceTurn'])
+    assert.equal(resumed.turnSubmitted, false)
+    assert.notEqual(resumed.projection.activePlayerId, playing.activePlayerId)
+    turnSubmitted = true
+    completedTurnJournal = [{stateVersion, events: [{type: 'TurnEnded', playerId: playing.activePlayerId}]}]
+    const staleFlag = await (await get(member)).json()
+    assert.equal(staleFlag.turnSubmitted, false)
+    assert.equal(staleFlag.projection.activePlayerId, resumed.projection.activePlayerId)
+    assert.deepEqual(automaticActions, ['advanceTurn'])
+    turnSubmitted = false
+    completedTurnJournal = undefined
 
     for (let seed = 0; seed < 10; seed++) {
       let {state} = createGame({gameId, config: {seed, playerCount: 2},
@@ -126,8 +149,8 @@ Deno.test('start-game uses the engine on the server and projects the saved setup
     }
     assert.equal(restoreGameState(snapshot).activePlayerId, member)
     const afterBot = await (await get(owner)).json()
-    assert.equal(afterBot.stateVersion, botActions.length)
-    assert.equal(botActions[0], 'perform_turn')
+    assert.equal(afterBot.stateVersion, automaticActions.length)
+    assert.equal(automaticActions[1], 'perform_turn')
     assert.equal('snapshot' in afterBot, false)
     assert.deepEqual(Object.keys(afterBot.projection.privateGoals.goalsByPlayer), [owner])
     inactive = true

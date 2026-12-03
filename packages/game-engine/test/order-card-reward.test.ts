@@ -338,6 +338,27 @@ describe('MGMT-004: публичная лицевая награда с помо
     expect(input).toEqual(before)
   })
 
+  it('отправляет награду из мешочка прямо в галерею при помощнике с локации', () => {
+    const {state, playerId, assistantId, boardIndex, orderSlot} = fixture(2, 'ORDER-06')
+    const input = {
+      ...state,
+      assistantByLocation: {...state.assistantByLocation, 'LOC-MEDIA_CENTER': {playerId, assistantId}},
+      playerBoards: state.playerBoards.map(board => board.playerId !== playerId ? board : {
+        ...board,
+        assistants: {...board.assistants, office: board.assistants.office - 1,
+          assistantOfficeIds: board.assistants.assistantOfficeIds.filter(id => id !== assistantId)},
+      }),
+    }
+    const visitor = input.visitorBag.visitors.find(item => item.type === 'B')!
+    const before = structuredClone(input)
+    const {state: next, events} = orderCardReward(input, playerId, orderSlot, assistantId, {visitorType: 'B'}, 'location')
+    expect(next.assistantByLocation['LOC-MEDIA_CENTER']).toBeNull()
+    expect(next.playerBoards[boardIndex]!.gallery.visitors).toContainEqual(visitor)
+    expect(next.vestibuleVisitors).toEqual(before.vestibuleVisitors)
+    expect(events).toContainEqual({type: 'VisitorMoved', visitorId: visitor.id, from: 'visitorBag', to: 'gallery', playerId})
+    expect(input).toEqual(before)
+  })
+
   it.each(['wrong source', 'collector limit', 'missing visitor'] as const)('поздний отказ посетителя: %s откатывает назначение', scenario => {
     const { state, playerId, assistantId, boardIndex, orderSlot } = fixture(2, scenario === 'collector limit' ? 'ORDER-06' : 'ORDER-05')
     const input = withGallery(state, boardIndex, scenario === 'collector limit' ? ['W'] : [])

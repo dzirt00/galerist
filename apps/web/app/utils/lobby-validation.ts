@@ -133,13 +133,15 @@ export function readGameView(data: unknown, gameId: string | null, viewerId: str
   if ((turnClock && (!isParticipant(turnClock.playerId) || !['regular_play', 'ending_current_round', 'final_round'].includes(phase))) ||
     (turnTimeout && turnTimeout.playerId !== turnClock?.playerId) ||
     (finalAuctionChoice && (!isParticipant(finalAuctionChoice.playerId) || phase !== 'final_scoring' || !finalAuctionChoice.artworks.length))) return null
+  const savedEvents = journal?.find(entry => entry.stateVersion === data.stateVersion)?.events
+  const turnEnded = events?.some(event => event.type === 'TurnEnded') || savedEvents?.some(event => event.type === 'TurnEnded')
   const view = {gameId: data.gameId, stateVersion: data.stateVersion, creatorId: data.creatorId, players, goals, activePlayerId,
-    events: events ?? [], journal, turnSubmitted: turnSubmitted === true, availableMarketColumns: availableMarketColumns ?? [], orderReveal,
+    events: events ?? [], journal, turnSubmitted: turnSubmitted === true && !turnEnded, availableMarketColumns: availableMarketColumns ?? [], orderReveal,
     turnClock: turnClock ?? null, turnTimeout, finalAuctionChoice: finalAuctionChoice ?? null}
+  const projection: unknown = data.projection
+  const board = isPlayingProjection(projection) ? projection : null
+  if (isRecord(projection) && 'playerBoards' in projection && (!board || !board.playerBoards.some(item => item.playerId === viewerId))) return null
   if (phase !== 'setup') {
-    const projection: unknown = data.projection
-    const board = isPlayingProjection(projection) ? projection : null
-    if (isRecord(projection) && 'playerBoards' in projection && (!board || !board.playerBoards.some(item => item.playerId === viewerId))) return null
     const {finalScoringStage, winnerIds} = data.projection as Record<string, unknown>
     if ((finalScoringStage !== undefined && !isFinalScoringStage(finalScoringStage)) ||
       (winnerIds !== undefined && (!isWinnerIds(winnerIds) || !winnerIds.length || !winnerIds.every(isParticipant)))) return null
@@ -151,7 +153,7 @@ export function readGameView(data: unknown, gameId: string | null, viewerId: str
   if (setupStage === 'choosing_starting_locations'
     ? !players.some(player => player.id === currentStartingLocationPlayerId) || !availableStartingLocationIds.length
     : currentStartingLocationPlayerId !== null) return null
-  return {...view, phase, setupStage, currentStartingLocationPlayerId, availableStartingLocationIds}
+  return {...view, phase, board, setupStage, currentStartingLocationPlayerId, availableStartingLocationIds}
 }
 
 export type GameView = NonNullable<ReturnType<typeof readGameView>>

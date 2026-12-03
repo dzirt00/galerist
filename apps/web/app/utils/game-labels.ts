@@ -17,6 +17,22 @@ export const rewardText: Record<string, string> = {
   'TICKET-B': 'Коричневый билет', 'TICKET-R': 'Розовый билет',
   'VISITOR-ANY': 'Любой посетитель', 'VISITOR-BR': 'Инвестор или знаменитость', 'VISITOR-BAG': 'Посетитель из мешочка',
 }
+export const galleryIncomeText = {
+  coins: '2 монеты за каждого инвестора в вашей галерее + 1 монета за каждого коллекционера.',
+  influence: '2 влияния за каждую знаменитость в вашей галерее + 1 влияние за каждого коллекционера.',
+}
+const openingBonuses: Readonly<Record<string, {label: string, explanation: string}>> = {
+  COINS: {label: 'Монеты', explanation: galleryIncomeText.coins},
+  INFLUENCE: {label: 'Влияние', explanation: galleryIncomeText.influence},
+  'FAME-C': {label: 'Известность', explanation: 'Добавьте 1 известность за каждого коллекционера в вашей галерее одному открытому художнику на выбор.'},
+  'TICKET-DIFF2': {label: '2 разных билета', explanation: 'Выберите два билета разных цветов. Если нужного билета нет в кассе, может понадобиться обмен.'},
+  'VISITOR-ANY': {label: '1 посетитель', explanation: 'Переместите в свою галерею посетителя на выбор с площади. Если площадь пуста, выберите доступный тип из мешочка.'},
+}
+
+export function artistOpeningBonus(reward: string | undefined) {
+  return reward && Object.hasOwn(openingBonuses, reward) ? openingBonuses[reward] : undefined
+}
+
 const eventLabels: Record<string, string> = {
   StartingLocationChosen: 'Выбрана стартовая локация',
   GameStarted: 'Игра началась',
@@ -93,7 +109,7 @@ export function artworkLabel(id: string) {
   return artworkNames[id] ? `«${artworkNames[id]}»` : 'Произведение'
 }
 
-const orderGenres = {D: 'Цифровая работа', A: 'Картина', S: 'Скульптура', P: 'Фотография'}
+export const artworkGenreLabels = {D: 'Цифровая работа', A: 'Картина', S: 'Скульптура', P: 'Фотография'}
 const orderRewards: Readonly<Record<string, string>> = {
   'ORDER-ACTION': 'Новый заказ',
   'HIRE-FREE': 'Бесплатный наём',
@@ -103,15 +119,24 @@ export function orderCardDisplay(id: string) {
   const order = catalog.orders.find(item => item.id === id)
   if (!order) return undefined
   const rewardLabel = orderRewards[order.reward] ?? rewardText[order.reward] ?? 'Награда'
-  return {...order, label: `${orderGenres[order.genre]} · ${rewardLabel}`}
+  const genreLabel = artworkGenreLabels[order.genre]
+  return {...order, genreLabel, label: `${genreLabel} · ${rewardLabel}`}
 }
 
 export function orderLabel(id: string) {
   return orderCardDisplay(id)?.label ?? 'Заказ'
 }
 
+export function orderPlacementRewardLabel(position: 1 | 2 | 3) {
+  const cell = catalog.boardOrderCells.find(item => item.position === position)
+  return cell && rewardText[cell.reward]
+}
+
 export function journalLabel(event: {type: string}) {
   const label = eventLabels[event.type] ?? event.type
+  if (event.type === 'VisitorMoved' && 'from' in event && event.from === 'visitorBag' && 'to' in event && event.to === 'gallery') {
+    return 'Посетитель из мешочка отправлен прямо в галерею'
+  }
   if (event.type === 'OrderRewardSideSelected' && 'orderRewardSide' in event) {
     return `${label} · ${event.orderRewardSide === 'coins' ? 'Монеты' : 'Влияние'}`
   }

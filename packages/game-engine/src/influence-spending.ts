@@ -26,6 +26,11 @@ const MONEY_CHECKPOINTS: readonly number[] = Object.freeze([
 const MONEY_CHECKPOINT_SET = new Set(MONEY_CHECKPOINTS)
 const INVALID_INFLUENCE_SPEND_MESSAGE = 'Invalid influence spend'
 
+export function getInfluencePaymentTargets(influence: number, missingCoins: number) {
+  return MONEY_CHECKPOINTS.filter(target => target < influence &&
+    calculateCoinsFromInfluenceSpend(influence, target) >= missingCoins)
+}
+
 /** Считает монеты за пройденные денежные отметки по INFLUENCE-002. */
 export function calculateCoinsFromInfluenceSpend(
   currentInfluence: number,
