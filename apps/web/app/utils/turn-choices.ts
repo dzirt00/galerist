@@ -6,7 +6,7 @@ import {setupComponentCatalog as catalog, getTurnDraftRewardOrders, getTurnDraft
   type LocationActionCommand, type ManagementActionCommand,
   type OrderRewardAction, type OrderRewardChoices, type SetupTicketColor, type StartingLocationId} from '@galerist/game-engine'
 import type {ChoiceField, ChoiceOption} from '../TurnChoiceFields.vue'
-import {artistLabel, artworkLabel, genres, orderLabel, orderPlacementRewardLabel, ticketColors, visitors} from './game-labels'
+import {artistLabel, artworkLabel, genres, locationLabel, orderLabel, orderPlacementRewardLabel, ticketColors, visitors} from './game-labels'
 import {coinLabel, reputationDetails} from './scoring-labels'
 import type {OrderRevealView, PlayingProjection} from './game-validation'
 
@@ -30,6 +30,8 @@ type Visitor = PlayingProjection['plazaVisitors'][number]
 type VisitorStep = NonNullable<ManagementActionCommand['visitorMovementSteps']>[number]
 const visitorOptions = (items: readonly Visitor[]) => items.map(item => ({value: item.id, label: `${visitors[item.type]} · ${item.id}`}))
 const numberedOptions = (count: number) => Array.from({length: count}, (_, index) => ({value: String(index + 1), label: String(index + 1)}))
+const officeAssistantLabel = 'Ассистент · офис'
+const locationAssistantLabel = (locationId: string) => `Ассистент с локации «${locationLabel(locationId)}»`
 
 export function turnChoices(projection: PlayingProjection, owner: Board, playerId: string, availableColumns: readonly number[],
   orderReveal?: Pick<OrderRevealView, 'movement' | 'slots'>, ejectionInfluence?: number | null) {
@@ -45,13 +47,14 @@ export function turnChoices(projection: PlayingProjection, owner: Board, playerI
   }
   const marketAssistantIds = new Set(internationalMarket.marketAssistants
     .filter(item => item.playerId === playerId).map(item => item.assistantId))
-  const ownedLocations = Object.values(projection.assistantByLocation)
-    .filter(item => item?.playerId === playerId && !marketAssistantIds.has(item.assistantId))
+  const ownedLocations = Object.entries(projection.assistantByLocation)
+    .flatMap(([locationId, item]) => item?.playerId === playerId && !marketAssistantIds.has(item.assistantId)
+      ? [{value: item.assistantId, label: locationAssistantLabel(locationId), source: 'location' as const}] : [])
   const assistants = [
-    ...owner.assistants.assistantOfficeIds.map(value => ({value, label: `Офис · ${value}`, source: 'office' as const})),
-    ...ownedLocations.flatMap(item => item ? [{value: item.assistantId, label: `Локация · ${item.assistantId}`, source: 'location' as const}] : []),
+    ...owner.assistants.assistantOfficeIds.map(value => ({value, label: officeAssistantLabel, source: 'office' as const})),
+    ...ownedLocations,
     ...(ejectionInfluence !== undefined && owner.ejectedAssistant ? [{value: owner.ejectedAssistant.assistantId,
-      label: `Выдворенный помощник · ${owner.ejectedAssistant.assistantId}`, source: 'ejected' as const}] : []),
+      label: 'Выдворенный ассистент', source: 'ejected' as const}] : []),
   ]
   const openArtists = artistMarket.slots.filter(item => item.isOpen)
   const collectorCount = owner.gallery.visitors.filter(visitor => visitor.type === 'W').length
@@ -134,13 +137,13 @@ export function turnChoices(projection: PlayingProjection, owner: Board, playerI
     if (!destination) return assistants
     const returning = projection.assistantByLocation[destination]
     const leftAssistant = orderReveal?.movement?.assistantId ?? (canLeaveAssistant ? values['leave-assistant'] : undefined)
-    const moved = assistants.map(item => item.value === leftAssistant
-      ? {...item, label: `Локация · ${item.value}`, source: 'location' as const}
+    const moved = assistants.map(item => departure && item.value === leftAssistant
+      ? {...item, label: locationAssistantLabel(departure), source: 'location' as const}
       : item)
     if (returning?.playerId !== playerId || returning.assistantId === leftAssistant) return moved
     const officeHasRoom = moved.filter(item => item.source === 'office').length < 4
     return moved.flatMap(item => item.value !== returning.assistantId ? [item] : officeHasRoom
-      ? [{...item, label: `Офис · ${item.value}`, source: 'office' as const}] : [])
+      ? [{...item, label: officeAssistantLabel, source: 'office' as const}] : [])
   }
 
   function hireCounts(values: Values) {
@@ -523,7 +526,7 @@ export function turnChoices(projection: PlayingProjection, owner: Board, playerI
     const returnedAssistant = releasedOrder?.assistant
     const hiredAssistants = owner.assistants.assistantHireQueueIds.slice(0, precedingAction?.hireAssistants?.countAssistants ?? 0)
     const added = [...hiredAssistants, ...(returnedAssistant && available.filter(item => item.source === 'office').length < 4 ? [returnedAssistant] : [])]
-    return [...available, ...added.map(value => ({value, label: `Офис · ${value}`, source: 'office' as const}))]
+    return [...available, ...added.map(value => ({value, label: officeAssistantLabel, source: 'office' as const}))]
   }
 
   function managementAction(values: Values, steps: readonly VisitorStep[], precedingAction?: LocationActionCommand): ManagementActionCommand | undefined {
