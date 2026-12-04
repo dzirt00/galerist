@@ -2,7 +2,7 @@ import {withoutLobbyRestore} from './helpers/without-lobby-restore'
 import {passiveRealtime} from './helpers/passive-realtime'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {enableAutoUnmount, flushPromises, mount} from '@vue/test-utils'
-import App from '../app/app.vue'
+import App from '../app/pages/index.vue'
 
 const api = vi.hoisted(() => ({invoke: vi.fn()}))
 vi.mock('nuxt/app', () => ({useNuxtApp: () => ({$supabase: {...passiveRealtime,functions: {invoke: withoutLobbyRestore(api.invoke)}}})}))

@@ -1,7 +1,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {enableAutoUnmount, flushPromises, mount} from '@vue/test-utils'
 import {ref, type Ref} from 'vue'
-import App from '../app/app.vue'
+import App from '../app/pages/index.vue'
 import {passiveRealtime} from './helpers/passive-realtime'
 
 type Profile = {id: string, display_name: string}

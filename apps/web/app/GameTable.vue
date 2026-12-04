@@ -2,6 +2,7 @@
 import {computed, nextTick, ref, watch} from 'vue'
 import {calculateFinalInfluenceCoins, marketColumns, setupComponentCatalog as catalog} from '@galerist/game-engine'
 import BoardIcon from './BoardIcon.vue'
+import ArtworkImage from './ArtworkImage.vue'
 import BoardVisitor from './BoardVisitor.vue'
 import PlayerTablet from './PlayerTablet.vue'
 import OrderRewardDetails from './OrderRewardDetails.vue'
@@ -617,14 +618,14 @@ v-for="action in item.actions" :key="action.value" type="button" :disabled="!act
                         v-if="boardTargets.has(work.artworkId)" type="button" class="artwork-tile" data-playable="true"
                         :aria-label="boardTargets.get(work.artworkId)?.label" :aria-describedby="work.priceId"
                         :title="work.title" @click="chooseOnBoard(work.artworkId)">
-                        <span class="art artwork-preview" :data-genre="work.genre" aria-hidden="true" />
+                        <ArtworkImage :artwork-id="work.artworkId" class="art artwork-preview" :data-genre="work.genre" aria-hidden="true" />
                         <span class="artwork-tile-caption">
                           <span class="artwork-tile-genre">{{ work.genreLabel }}</span>
                           <span :id="work.priceId" class="artwork-tile-price">{{ work.price }}</span>
                         </span>
                       </button>
                       <span v-else class="artwork-tile" :title="work.title">
-                        <span class="art artwork-preview" :data-genre="work.genre" aria-hidden="true" />
+                        <ArtworkImage :artwork-id="work.artworkId" class="art artwork-preview" :data-genre="work.genre" aria-hidden="true" />
                         <span class="artwork-tile-caption">
                           <span class="artwork-tile-genre">{{ work.genreLabel }}</span>
                           <span class="artwork-tile-price">{{ work.price }}</span>
@@ -677,11 +678,11 @@ v-for="action in item.actions" :key="action.value" type="button" :disabled="!act
                 <button
                   v-if="row.artwork" type="button" class="artwork-card" :title="row.artworkTitle"
                   :data-playable="boardTargets.has(row.artwork.artwork.id)" @click="inspectCard(row.artwork.artwork.id)">
-                  <span class="art art-cover" :data-genre="row.id">
+                  <ArtworkImage :artwork-id="row.artwork.artwork.id" class="art art-cover" :data-genre="row.id">
                     <span class="visitor-row">
                       <span v-for="visitor in row.artwork.visitors" :key="visitor.id" class="visitor" :data-color="visitor.type" :title="visitors[visitor.type]"><BoardIcon name="visitor" /></span>
                     </span>
-                  </span>
+                  </ArtworkImage>
                   <span class="artwork-name">{{ row.artworkTitle }}</span>
                   <span v-if="row.definition" class="artwork-rewards">
                     <span v-if="row.ticketMarks" class="artwork-tickets" :title="row.ticketReward" :aria-label="row.ticketReward">
@@ -736,7 +737,7 @@ v-for="action in item.actions" :key="action.value" type="button" :disabled="!act
         </section>
         <section v-if="inspectedCard" class="card-details" aria-label="Подробности">
           <h3>{{ inspectedCard.title }}</h3>
-          <div v-if="inspectedCard.genre" class="art detail-art" :data-genre="inspectedCard.genre" />
+          <ArtworkImage v-if="inspectedCard.genre" :artwork-id="selectedCardId" class="art detail-art" :data-genre="inspectedCard.genre" aria-hidden="true" />
           <OrderRewardDetails v-if="inspectedCard.orderId" :order-id="inspectedCard.orderId" />
           <ul v-else><li v-for="line in inspectedCard.lines" :key="line">{{ line }}</li></ul>
           <button type="button" @click="panel = 'turn'">{{ returnToPanelLabel }}</button>
@@ -791,12 +792,14 @@ v-for="action in item.actions" :key="action.value" type="button" :disabled="!act
     <footer v-if="board && ownGallery" class="player-summary">
       <div class="personal-title"><small>Моя галерея</small><strong>{{ viewer?.name }}</strong></div>
       <div v-if="ownGallery.artworks.length" class="mini-works">
-        <span v-for="work in ownGallery.artworks" :key="work.artworkId" class="art artwork-tile" :data-genre="work.genre" :title="work.title">
+        <ArtworkImage
+          v-for="work in ownGallery.artworks" :key="work.artworkId" :artwork-id="work.artworkId"
+          class="art artwork-tile" :data-genre="work.genre" :title="work.title">
           <span class="artwork-tile-caption">
             <span class="artwork-tile-genre">{{ work.genreLabel }}</span>
             <span class="artwork-tile-price">{{ work.price }}</span>
           </span>
-        </span>
+        </ArtworkImage>
       </div>
       <div class="summary-chip"><small>Галерея</small>Работ: {{ ownGallery.artworks.length }} · Гостей: {{ ownGallery.visitors.length }}</div>
       <div class="summary-chip"><small>Офис и заказы</small>Помощников: {{ board.assistants.assistantOfficeIds.length }} · Заказов: {{ activeOrderCount }}</div>
@@ -826,7 +829,7 @@ v-for="action in item.actions" :key="action.value" type="button" :disabled="!act
       <PlayerTablet
         v-if="board" :board="board" :resources="resources" :goals="game.goals" :field="tabletField"
         @choose="chooseOnTablet">
-        <template #artwork="{genre}"><span class="art tablet-art" :data-genre="genre" /></template>
+        <template #artwork="{artworkId, genre}"><ArtworkImage :artwork-id="artworkId" class="art tablet-art" :data-genre="genre" aria-hidden="true" /></template>
       </PlayerTablet>
     </dialog>
   </section>

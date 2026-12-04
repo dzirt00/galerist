@@ -81,6 +81,7 @@ const locationOptions = computed(() => game.value.phase === 'setup'
   ? game.value.availableStartingLocationIds.map(id => ({id, label: startingLocationLabels[id]}))
   : [])
 const turnTimeout = computed(() => game.value.turnTimeout)
+const timeoutDialog = ref<HTMLDialogElement | null>(null)
 const timeoutPlayerName = computed(() => game.value.players.find(player => player.id === turnTimeout.value?.playerId)?.name)
 const showResume = computed(() => turnTimeout.value?.mode === 'resume' && turnTimeout.value.playerId === props.profileId)
 const canResume = computed(() => showResume.value && !isSendingTimeoutDecision.value)
@@ -264,6 +265,11 @@ onMounted(() => {
 })
 
 watch(() => game.value.turnClock?.deadlineAt, scheduleDeadlineCheck)
+watch([timeoutDialog, turnTimeout], ([dialog, timeout]) => {
+  if (!dialog) return
+  if (timeout && !dialog.open) dialog.showModal()
+  if (!timeout && dialog.open) dialog.close()
+}, {flush: 'post'})
 
 onUnmounted(() => {
   active = false
@@ -277,21 +283,27 @@ onUnmounted(() => {
 
 <template>
   <nav v-if="!tableGame" class="session-navigation" aria-label="Партия и аккаунт">
-    <a :href="gameLink">Ссылка на партию</a>
+    <a href="/rules" target="_blank" rel="noopener" aria-label="Правила игры (новая вкладка)">Правила игры</a>
     <slot name="account" />
   </nav>
   <section :aria-label="title" :class="{'active-game-session': tableGame}">
-    <section v-if="turnTimeout" class="starting-locations" role="dialog" aria-labelledby="turn-timeout-title">
-      <h3 id="turn-timeout-title">Время хода истекло</h3>
-      <p>Ход игрока «{{ timeoutPlayerName }}» приостановлен.</p>
-      <button v-if="showResume" type="button" :disabled="!canResume" @click="decideTimeout('resume')">Продолжить ход</button>
-      <template v-if="showVoteCounts">
-        <p>Голосующих сейчас {{ turnTimeout.eligibleCount }}. Для решения нужно голосов {{ votesNeeded }}.</p>
-        <p>За отмену {{ turnTimeout.cancelVotes }}. За замену {{ turnTimeout.replaceVotes }}.</p>
-        <button type="button" :disabled="!canVote" @click="decideTimeout('cancel')">Отменить партию</button>
-        <button type="button" :disabled="!canVote" @click="decideTimeout('replace')">Заменить игрока ботом</button>
+    <dialog
+      ref="timeoutDialog" class="turn-timeout-dialog" aria-labelledby="turn-timeout-title"
+      aria-describedby="turn-timeout-description" @cancel.prevent
+    >
+      <template v-if="turnTimeout">
+        <h2 id="turn-timeout-title">Время хода истекло</h2>
+        <p id="turn-timeout-description">Ход игрока «{{ timeoutPlayerName }}» приостановлен.</p>
+        <button v-if="showResume" type="button" :disabled="!canResume" @click="decideTimeout('resume')">Продолжить ход</button>
+        <template v-if="showVoteCounts">
+          <p>Голосующих сейчас {{ turnTimeout.eligibleCount }}. Для решения нужно голосов {{ votesNeeded }}.</p>
+          <p>За отмену {{ turnTimeout.cancelVotes }}. За замену {{ turnTimeout.replaceVotes }}.</p>
+          <button type="button" :disabled="!canVote" @click="decideTimeout('cancel')">Отменить партию</button>
+          <button type="button" :disabled="!canVote" @click="decideTimeout('replace')">Заменить игрока ботом</button>
+        </template>
+        <GameSessionFeedback :command-error="commandError" :refresh-error="refreshError" :can-retry="false" @refresh="refresh" />
       </template>
-    </section>
+    </dialog>
     <GameTable
       v-if="tableGame"
       :key="tableGame.gameId"
@@ -305,7 +317,7 @@ onUnmounted(() => {
       @choose-starting-location="chooseLocation"
     >
       <template #navigation>
-        <a :href="gameLink">Ссылка на партию</a>
+        <a href="/rules" target="_blank" rel="noopener" aria-label="Правила игры (новая вкладка)">Правила игры</a>
         <slot name="account" />
       </template>
       <template #feedback>
@@ -349,6 +361,32 @@ onUnmounted(() => {
 
 <style scoped>
 .session-navigation {display:flex;justify-content:space-between;padding:12px 16px;background:#f0ebdc}
+.turn-timeout-dialog {
+  box-sizing:border-box;
+  width:min(440px, calc(100% - 32px));
+  max-height:calc(100% - 32px);
+  overflow:auto;
+  padding:24px;
+  border:1px solid #87978b;
+  border-radius:12px;
+  background:#fff9ed;
+  color:#283d34;
+  box-shadow:0 12px 40px #0005;
+}
+.turn-timeout-dialog::backdrop {background:#132a25b3}
+.turn-timeout-dialog h2 {margin-top:0;font:700 26px Georgia,serif}
+.turn-timeout-dialog button {
+  margin:4px 8px 4px 0;
+  padding:9px 12px;
+  border:1px solid #274c42;
+  border-radius:6px;
+  background:#315c51;
+  color:#fff;
+  font:inherit;
+  cursor:pointer;
+}
+.turn-timeout-dialog button:disabled {opacity:.65;cursor:default}
+.turn-timeout-dialog button:focus-visible {outline:2px solid #177d79;outline-offset:2px}
 @media (min-width:951px) {
   .active-game-session {display:flex;flex-direction:column;flex:1;min-height:0}
 }

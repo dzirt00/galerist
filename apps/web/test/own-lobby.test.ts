@@ -2,7 +2,7 @@ import {withoutLobbyRestore} from './helpers/without-lobby-restore'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {enableAutoUnmount, flushPromises, mount} from '@vue/test-utils'
 import {passiveRealtime} from './helpers/passive-realtime.js'
-import App from '../app/app.vue'
+import App from '../app/pages/index.vue'
 import CreateGameForm from '../app/CreateGameForm.vue'
 import GameList from '../app/GameList.vue'
 

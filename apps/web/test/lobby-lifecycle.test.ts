@@ -1,6 +1,6 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {enableAutoUnmount, flushPromises, mount} from '@vue/test-utils'
-import App from '../app/app.vue'
+import App from '../app/pages/index.vue'
 
 const fixture = vi.hoisted(() => ({
   mountUser: '',

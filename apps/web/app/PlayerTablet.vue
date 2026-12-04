@@ -127,7 +127,7 @@ function toggleOrderDetails(slot: number) {
         <article v-for="partition in partitions" :key="partition.number" class="tablet-wall">
           <span class="tablet-wall-number">{{ partition.number }}</span>
           <template v-if="partition.artwork">
-            <slot name="artwork" :genre="partition.genre" />
+            <slot name="artwork" :artwork-id="partition.artwork.artworkId" :genre="partition.genre" />
             <strong>{{ partition.title }}</strong>
             <small v-if="partition.genreLabel">{{ partition.genreLabel }}</small>
             <small class="tablet-artwork-price">Цена продажи · {{ partition.price }}</small>

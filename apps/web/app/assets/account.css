@@ -241,3 +241,6 @@ body:has(.account-shell) { margin: 0; }
   .account-roster__row { grid-template-columns: minmax(0, 1fr) auto; }
   .account-roster__row button { grid-column: 1 / -1; justify-self: start; }
 }
+
+.account-brand { flex-wrap: wrap; }
+.account-rules { color: inherit; text-underline-offset: .2em; }

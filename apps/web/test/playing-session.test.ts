@@ -359,6 +359,8 @@ it('запрашивает выбор аукциона только у нужн�
   await flushPromises()
   expect(participant.get('fieldset').text()).toContain('«Тень на стене»Фотография · 7 монет')
   expect(participant.get('fieldset').text()).toContain('«Красная линия»Живопись · 0 монет')
+  expect(participant.findAll('.auction-preview').map(preview => preview.attributes('style')?.match(/WORK-[ASPD]-\d+\.jpg/)?.[0]))
+    .toEqual(['WORK-P-01.jpg', 'WORK-A-01.jpg'])
   await participant.get('input[value="WORK-P-01"]').setValue(true)
   await participant.get('#auction-goal').setValue('dealer')
   await participant.get('form').trigger('submit')
@@ -516,11 +518,14 @@ it('показывает жанры заказов и проданных раб�
     .toEqual([...genres, 'Фотография', 'Цифровая работа'])
   expect(view.findAll('.gallery-room .artwork-preview').map(preview => preview.attributes('data-genre')))
     .toEqual(['A', 'S', 'P', 'D'])
+  expect(view.findAll('.gallery-room .artwork-preview').map(preview => preview.attributes('style')?.match(/WORK-[ASPD]-\d+\.jpg/)?.[0]))
+    .toEqual(['WORK-A-01.jpg', 'WORK-S-01.jpg', 'WORK-P-02.jpg', 'WORK-D-02.jpg'])
   const prices = ['5 монет', '8 монет', '6 монет', '7 монет']
   expect(view.findAll('.gallery-room .artwork-tile-price').map(label => label.text())).toEqual(prices)
   expect(view.findAll('.mini-works .artwork-tile-price').map(label => label.text())).toEqual(prices)
   await view.get('.tablet-toggle').trigger('click')
   expect(view.get('.tablet-gallery').text()).toContain('«Красная линия»Картина')
+  expect(view.get('.tablet-gallery .tablet-art').attributes('style')).toContain('WORK-A-01.jpg')
   expect(view.get('.tablet-gallery').text()).toContain('«Фигура в тени»Скульптура')
   expect(view.findAll('.tablet-gallery .tablet-artwork-price').map(label => label.text()))
     .toEqual(prices.map(price => `Цена продажи · ${price}`))
@@ -890,16 +895,41 @@ it('останавливает ход у обоих клиентов, разре
   const waiting = mountSession()
   await flushPromises()
   const notifyWaiting = transport.broadcast
-  expect(waiting.get('[role="dialog"]').text()).toContain('Время хода истекло')
-  expect(waiting.get('[role="dialog"] button').attributes()).toHaveProperty('disabled')
+  expect(waiting.get('dialog[aria-labelledby="turn-timeout-title"][open]').text()).toContain('Время хода истекло')
+  expect(waiting.get('dialog[aria-labelledby="turn-timeout-title"][open] button').attributes()).toHaveProperty('disabled')
   viewer = member
   const voting = mountSession(member)
   await flushPromises()
-  expect(voting.get('[role="dialog"] button').attributes()).not.toHaveProperty('disabled')
-  await voting.get('[role="dialog"] button').trigger('click')
+  expect(voting.get('dialog[aria-labelledby="turn-timeout-title"][open] button').attributes()).not.toHaveProperty('disabled')
+  await voting.get('dialog[aria-labelledby="turn-timeout-title"][open] button').trigger('click')
   await flushPromises()
   expect(voting.emitted('cancelled')?.[0]).toEqual([serverMessage])
   notifyWaiting({payload: {stateVersion: 4}})
   await flushPromises()
   expect(waiting.emitted('cancelled')?.[0]).toEqual([serverMessage])
+})
+
+it('держит модальное окно открытым до подтверждённого возобновления хода', async () => {
+  const timeoutId = '44444444-4444-4444-8444-444444444444'
+  let resumed = false
+  transport.invoke.mockImplementation(async (_endpoint: string, options: {body?: unknown}) => {
+    if (options.body) {
+      expect(options.body).toEqual({gameId, timeoutId, decision: 'resume'})
+      resumed = true
+    }
+    return {data: {...response(),
+      turnClock: {playerId: owner, deadlineAt: Date.now() + (resumed ? 60_000 : -1_000)},
+      turnTimeout: resumed ? undefined : {id: timeoutId, playerId: owner, mode: 'resume',
+        canVote: false, eligibleCount: 0, cancelVotes: 0, replaceVotes: 0, vote: null}}}
+  })
+  const view = mountSession()
+  await flushPromises()
+  const dialog = view.get<HTMLDialogElement>('dialog[aria-labelledby="turn-timeout-title"]')
+  expect(dialog.element.open).toBe(true)
+  const cancel = new Event('cancel', {cancelable: true})
+  expect(dialog.element.dispatchEvent(cancel)).toBe(false)
+  expect(dialog.element.open).toBe(true)
+  await dialog.get('button').trigger('click')
+  await flushPromises()
+  expect(dialog.element.open).toBe(false)
 })

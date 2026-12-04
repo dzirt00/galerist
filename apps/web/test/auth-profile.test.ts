@@ -2,7 +2,7 @@ import {withoutLobbyRestore} from './helpers/without-lobby-restore'
 import {passiveRealtime} from './helpers/passive-realtime.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import App from '../app/app.vue'
+import App from '../app/pages/index.vue'
 import SignInForm from '../app/SignInForm.vue'
 
 const api = vi.hoisted(() => ({

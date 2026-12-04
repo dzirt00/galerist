@@ -1,7 +1,7 @@
 import {withoutLobbyRestore} from './helpers/without-lobby-restore'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {enableAutoUnmount, flushPromises, mount} from '@vue/test-utils'
-import App from '../app/app.vue'
+import App from '../app/pages/index.vue'
 import GameLobby from '../app/GameLobby.vue'
 
 const api = vi.hoisted(() => ({invoke: vi.fn(), removeChannel: vi.fn(), signal: () => {}}))

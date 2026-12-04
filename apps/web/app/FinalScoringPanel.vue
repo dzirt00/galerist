@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {computed, ref} from 'vue'
+import ArtworkImage from './ArtworkImage.vue'
 import type {ConsequenceAction} from './types/playing-action'
 import {artworkLabel, genres} from './utils/game-labels'
 import {coinLabel} from './utils/scoring-labels'
@@ -58,6 +59,7 @@ function advance() {
           <legend>Работа на аукционе</legend>
           <label v-for="artwork in artworkOptions" :key="artwork.id" class="auction-option">
             <input v-model="artworkId" type="radio" name="auction-artwork" :value="artwork.id" required>
+            <ArtworkImage :artwork-id="artwork.id" class="auction-preview" aria-hidden="true" />
             <span class="auction-option-details">
               <strong>{{ artwork.title }}</strong>
               <span>{{ artwork.genre }} · {{ artwork.price }}</span>
@@ -82,6 +84,7 @@ function advance() {
 .scoring-form, .auction-options, .auction-goal { display: grid; gap: 8px; }
 .auction-options { min-inline-size: 0; margin: 0; padding: 8px; border: 1px solid currentColor; border-radius: 6px; }
 .auction-option { display: flex; align-items: flex-start; gap: 8px; padding: 8px; border-radius: 4px; background: rgb(128 128 128 / 15%); }
+.auction-preview { flex: 0 0 44px; aspect-ratio: 1; border: 1px solid #8a7355; border-radius: 3px; background-color: #e8e2d2; }
 .auction-option-details { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .auction-goal select, .scoring-form button { min-width: 0; }
 .scoring-form button { white-space: normal; }
