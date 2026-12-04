@@ -115,6 +115,7 @@
 .tablet-office-seat[data-occupied="false"] { color: #748679; }
 .tablet-prices { grid-area: prices; background: #bbb99f; }
 .tablet-prices li { display: flex; align-items: center; gap: 4px; font-size: 11px; overflow-wrap: anywhere; }
+.tablet-prices .tablet-sold-work { display: grid; gap: 2px; }
 .tablet-reputation { grid-area: reputation; background: #b5ba9d; }
 .reputation-cell small { font-size: 11px; }
 .tablet-orders { grid-area: orders; background: #bbc2a6; }
@@ -132,7 +133,8 @@
 .tablet-order > .board-icon { color: #83434f; }
 .tablet-order small { font-size: 10px; }
 .tablet-order small .board-icon { width: 14px; height: 14px; }
-.tablet-order .tablet-order-placement { display: grid; gap: 2px; padding: 3px 4px; border-radius: 3px; background: #f4ebcb; color: #453f2d; line-height: 1.15; }
+.tablet-reward-icon { display: inline-grid; place-items: center; border-radius: 4px; }
+.tablet-reward-icon[data-color="any"] { background: #f4ebcb; color: #453f2d; }
 .tablet-order-help {
   padding: 4px;
   border: 1px solid #6f876d;
@@ -159,8 +161,8 @@
   color: #604b3d;
   box-shadow: 2px 2px #6b66556b;
 }
-.tablet-ticket[data-color="B"] { background: #895a40; color: #fff; }
-.tablet-ticket[data-color="R"] { background: #a33172; color: #fff; }
+.tablet-ticket[data-color="B"], .tablet-reward-icon[data-color="B"] { background: #895a40; color: #fff; }
+.tablet-ticket[data-color="R"], .tablet-reward-icon[data-color="R"] { background: #a33172; color: #fff; }
 .tablet-balances { display: flex; flex-wrap: wrap; gap: 5px; font-weight: 700; }
 .tablet-balances span { display: flex; align-items: center; gap: 2px; }
 .tablet-extra { grid-area: extra; }

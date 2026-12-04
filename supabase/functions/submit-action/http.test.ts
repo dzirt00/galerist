@@ -421,9 +421,13 @@ Deno.test('submit-action confirms setup, turns, consequences, order reveals and 
     assert.equal(auctionStatus.status, 409)
     const auction = (await auctionStatus.json()).game.finalAuctionChoice
     assert.equal(auction.playerId, bidder)
+    assert.ok(auction.artworks.every((artwork: {coins: number}) => Number.isSafeInteger(artwork.coins) && artwork.coins >= 0))
     const auctionAction = {type: 'advanceFinalScoring', choice: {playerId: bidder, artworkId: auction.artworks[0].id, goalType: 'curator'}}
     assert.equal((await handler(request(active, stateVersion, auctionAction))).status, 403)
-    assert.equal((await stage(bidder, auctionAction)).projection.finalScoringStage, 'curator')
+    const awarded = await stage(bidder, auctionAction)
+    assert.equal(awarded.projection.finalScoringStage, 'curator')
+    assert.deepEqual(awarded.events.find((event: {type: string}) => event.type === 'CoinsReceived'),
+      {type: 'CoinsReceived', playerId: bidder, coinsReceived: auction.artworks[0].coins})
     for (const expected of ['dealer', 'influence', 'complete']) {
       assert.equal((await stage(member)).projection.finalScoringStage, expected)
     }

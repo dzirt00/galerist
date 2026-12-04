@@ -87,7 +87,7 @@ export const isPlayingProjection = (value: unknown): value is PlayingProjection 
 
 export const isAvailableMarketColumns = isArrayOf(isColumn)
 export const isTurnClock = nullable(isObject({playerId: isUUID, deadlineAt: isIntegerInRange(1, Number.MAX_SAFE_INTEGER)}))
-export const isFinalAuctionChoice = nullable(isObject({playerId: isUUID, artworks: isArrayOf(isObject({id: isId, genre: isGenre}))}))
+export const isFinalAuctionChoice = nullable(isObject({playerId: isUUID, artworks: isArrayOf(isObject({id: isId, genre: isGenre, coins: isCount}))}))
 export const isFinalScoringStage = isOneOf(['market_leadership', 'reputation', 'exhibition', 'auction', 'curator', 'dealer', 'influence', 'complete'])
 export const isWinnerIds = isArrayOf(isUUID)
 export const isEndConditions = isObject({ticketOfficeEmptyReached: isBoolean, visitorBagEmptyReached: isBoolean, twoSuperstarsReached: isBoolean})

@@ -66,7 +66,15 @@ function pendingAuctionChoice(state: FinalScoringGameState, order: readonly Play
   if (playerId === undefined) return null
   const artworks = state.masterpieceAuction.artworks.filter(artwork =>
     !state.auctionAwards.some(award => award.artworkId === artwork.id))
+    .map(artwork => ({ ...artwork, coins: auctionArtworkCoins(state, artwork.genre) }))
   return { playerId, artworks }
+}
+
+function auctionArtworkCoins(state: FinalScoringGameState, genre: ArtworkGenre): number {
+  const artists = state.artistMarket.slots.filter(item => item.isOpen && item.genre === genre && item.fame !== null)
+  const highestFame = Math.max(-1, ...artists.map(item => item.fame!))
+  const prices = artists.filter(item => item.fame === highestFame).map(item => calculateArtworkSaleValue(item.artistId, item.fame!))
+  return Math.max(0, ...prices)
 }
 
 /**
@@ -230,11 +238,7 @@ export function advanceFinalScoring(state: GameState, choice?: Readonly<AuctionA
         if (!choice || choice.playerId !== playerId || (choice.goalType !== 'curator' && choice.goalType !== 'dealer')) throw new Error('Expected next auction player and goal choice')
         const artwork = expected.artworks.find(item => item.id === choice.artworkId)
         if (!artwork) throw new Error('Auction artwork unavailable')
-        const artists = state.artistMarket.slots.filter(item => item.isOpen && item.genre === artwork.genre && item.fame !== null)
-        const highestFame = Math.max(-1, ...artists.map(item => item.fame!))
-        const prices = artists.filter(item => item.fame === highestFame).map(item => calculateArtworkSaleValue(item.artistId, item.fame!))
-        // При отсутствии открытого художника жанра массив пуст и цена остаётся нулевой.
-        const coins = Math.max(0, ...prices)
+        const { coins } = artwork
         award(playerId, coins)
         // Копируем только доменные поля: лишние свойства внешнего choice не должны попасть в событие.
         const awarded: AuctionAward = { playerId, artworkId: artwork.id, goalType: choice.goalType }

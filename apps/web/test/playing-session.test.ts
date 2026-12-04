@@ -73,6 +73,54 @@ function mountSession(viewer = owner) {
   return mount(GameSession, {props: {profileId: viewer, initialGame: view!}})
 }
 
+it('вписывает игровое поле в доступную высоту и восстанавливает размер при увеличении окна', async () => {
+  let resize = () => {}
+  const disconnect = vi.fn()
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: () => void) {resize = callback}
+    observe() {}
+    disconnect = disconnect
+  })
+  try {
+    const view = mountSession()
+    const viewport = view.get('.game-board-viewport').element
+    const content = view.get('.game-board').element
+    let availableHeight = 600
+    Object.defineProperties(viewport, {clientWidth: {value: 1000}, clientHeight: {get: () => availableHeight}})
+    Object.defineProperties(content, {scrollWidth: {value: 1000}, scrollHeight: {value: 800}})
+    resize()
+    await view.vm.$nextTick()
+    expect(viewport.getAttribute('style')).toContain('--board-scale: 0.75')
+    expect(viewport.getAttribute('style')).toContain('--board-offset: 125px')
+    availableHeight = 760
+    resize()
+    await view.vm.$nextTick()
+    expect(viewport.getAttribute('style')).toContain('--board-scale: 0.95')
+    availableHeight = 900
+    resize()
+    await view.vm.$nextTick()
+    expect(viewport.getAttribute('style')).toContain('--board-scale: 1')
+    view.unmount()
+    expect(disconnect).toHaveBeenCalledOnce()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+it('показывает влияние каждого игрока и все фишки при равном влиянии', () => {
+  const data = response()
+  const third = '44444444-4444-4444-8444-444444444444'
+  data.projection.players.push({...data.projection.players[0]!, id: third, name: 'Вера', influence: 35})
+  data.projection.playerBoards.push({...data.projection.playerBoards[0]!, playerId: third})
+  const view = mount(GameSession, {props: {profileId: owner, initialGame: readGameView(data, gameId, owner)!}})
+  expect(view.get('[aria-label="Влияние игроков"]').findAll('li').map(item => item.text().slice(1)))
+    .toEqual(['Анна · 10', 'Борис · 10', 'Вера · 35'])
+  const divisions = view.get('.influence-track').findAll('li')
+  expect(divisions[10]!.findAll('.influence-marker').map(marker => marker.attributes('aria-label')))
+    .toEqual(['Анна · 10', 'Борис · 10'])
+  expect(divisions[35]!.get('.influence-marker').attributes('aria-label')).toBe('Вера · 35')
+})
+
 it.each([2, 3])('показывает требования и влияние колонок рынка для %i игроков', playerCount => {
   const data = response()
   if (playerCount === 3) {
@@ -92,6 +140,7 @@ it.each([2, 3])('показывает требования и влияние к�
   }
   expect(headers.at(-1)!.attributes('aria-label')).toContain('коллекционер и (инвестор или знаменитость)')
   expect(headers.at(-1)!.findAll('.market-visitor-icon').map(icon => icon.attributes('data-color'))).toEqual(['W', 'B', 'R'])
+  expect(wrapper.findAll('.market-bid').every(cell => cell.find('svg').exists() && cell.text().length > 0)).toBe(true)
 })
 
 it.each([
@@ -294,7 +343,9 @@ it('показывает стартовую репутацию её владел
 
 it('запрашивает выбор аукциона только у нужного игрока и показывает всех победителей без команд', async () => {
   const data = response(member)
-  const auction = {...data, finalAuctionChoice: {playerId: member, artworks: [{id: 'masterpiece', genre: 'P'}]},
+  const auction = {...data, finalAuctionChoice: {playerId: member, artworks: [
+    {id: 'WORK-P-01', genre: 'P', coins: 7}, {id: 'WORK-A-01', genre: 'A', coins: 0},
+  ]},
     projection: {...data.projection, phase: 'final_scoring', activePlayerId: null, finalScoringStage: 'auction'}}
   const finish = {...data,
     projection: {...auction.projection, phase: 'finished', finalScoringStage: 'complete', winnerIds: [owner, member]},
@@ -306,11 +357,13 @@ it('запрашивает выбор аукциона только у нужн�
   expect(observer.find('form').exists()).toBe(false)
   const participant = mount(GameSession, {props: {profileId: member, initialGame: readGameView(auction, gameId, member)!}})
   await flushPromises()
-  await participant.get('#auction-artwork').setValue('masterpiece')
+  expect(participant.get('fieldset').text()).toContain('«Тень на стене»Фотография · 7 монет')
+  expect(participant.get('fieldset').text()).toContain('«Красная линия»Живопись · 0 монет')
+  await participant.get('input[value="WORK-P-01"]').setValue(true)
   await participant.get('#auction-goal').setValue('dealer')
   await participant.get('form').trigger('submit')
   expect(transport.invoke).toHaveBeenCalledWith('submit-action', {body: expect.objectContaining({actions: [
-    {type: 'advanceFinalScoring', choice: {playerId: member, artworkId: 'masterpiece', goalType: 'dealer'}},
+    {type: 'advanceFinalScoring', choice: {playerId: member, artworkId: 'WORK-P-01', goalType: 'dealer'}},
   ]})})
   const results = mount(GameSession, {props: {profileId: member, initialGame: readGameView(finish, gameId, member)!}})
   expect(results.get('[aria-label="Итоги партии"]').text()).toContain('Победители разделили первое место')
@@ -439,16 +492,18 @@ it('показывает формулу выбранной стороны вып
   expect(details.text()).not.toContain('2 влияния')
 })
 
-it('показывает жанры заказов и текущие цены продажи выставленных работ', async () => {
+it('показывает жанры заказов и проданных работ, а также цены выставленных работ', async () => {
   const initial = response()
   const data = {...initial, projection: {...initial.projection,
     orderMarket: {...initial.projection.orderMarket, visibleOrders: {1: 'ORDER-05', 2: 'ORDER-08', 3: null, 4: null}},
     playerBoards: initial.projection.playerBoards.map(board => board.playerId !== owner ? board : {
       ...board,
+      soldArtworkIds: ['WORK-P-01', 'WORK-D-01'],
       gallery: {...board.gallery, artworkSlots: [
         {artworkId: 'WORK-A-01', artistId: 'ART-A-BLUE-2', saleValue: 5, isMasterpiece: false},
         {artworkId: 'WORK-S-01', artistId: 'ART-S-BLUE-2', saleValue: 8, isMasterpiece: false},
-        null, null,
+        {artworkId: 'WORK-P-02', artistId: 'ART-P-BLUE-2', saleValue: 6, isMasterpiece: false},
+        {artworkId: 'WORK-D-02', artistId: 'ART-D-BLUE-2', saleValue: 7, isMasterpiece: false},
       ]},
     }),
   }}
@@ -457,15 +512,20 @@ it('показывает жанры заказов и текущие цены п
   await flushPromises()
   const genres = ['Картина', 'Скульптура']
   expect(view.findAll('.order-card').map(card => card.text())).toEqual(genres)
-  expect(view.findAll('.gallery-room .artwork-tile-genre').map(label => label.text())).toEqual(genres)
-  const prices = ['5 монет', '8 монет']
+  expect(view.findAll('.gallery-room .artwork-tile-genre').map(label => label.text()))
+    .toEqual([...genres, 'Фотография', 'Цифровая работа'])
+  expect(view.findAll('.gallery-room .artwork-preview').map(preview => preview.attributes('data-genre')))
+    .toEqual(['A', 'S', 'P', 'D'])
+  const prices = ['5 монет', '8 монет', '6 монет', '7 монет']
   expect(view.findAll('.gallery-room .artwork-tile-price').map(label => label.text())).toEqual(prices)
   expect(view.findAll('.mini-works .artwork-tile-price').map(label => label.text())).toEqual(prices)
   await view.get('.tablet-toggle').trigger('click')
   expect(view.get('.tablet-gallery').text()).toContain('«Красная линия»Картина')
   expect(view.get('.tablet-gallery').text()).toContain('«Фигура в тени»Скульптура')
   expect(view.findAll('.tablet-gallery .tablet-artwork-price').map(label => label.text()))
-    .toEqual(['Цена продажи · 5 монет', 'Цена продажи · 8 монет'])
+    .toEqual(prices.map(price => `Цена продажи · ${price}`))
+  expect(view.findAll('[aria-label="Проданные работы"] li').map(item => item.text()))
+    .toEqual(['«Тень на стене»Фотография', '«Сигналы в ночи»Цифровое искусство'])
 })
 
 it('требует выбрать тип посетителя из мешочка перед подтверждением хода', async () => {
@@ -557,8 +617,13 @@ it('показывает новые карты только после подт�
     .toEqual(['1 · Коричневый билет', '2 · Розовый билет', '3 · Билет любого цвета'])
   await restored.get('.tablet-toggle').trigger('click')
   const cells = restored.findAll('#player-tablet .tablet-order')
-  expect(cells.map(cell => cell.get('.tablet-order-placement b').text()))
-    .toEqual(['Коричневый билет', 'Розовый билет', 'Билет любого цвета'])
+  const placementIcons = cells.map(cell => cell.get('.tablet-order-placement'))
+  expect(placementIcons.map(icon => icon.attributes('data-color'))).toEqual(['B', 'R', 'any'])
+  expect(placementIcons.map(icon => icon.attributes('title')))
+    .toEqual(['За размещение · Коричневый билет', 'За размещение · Розовый билет', 'За размещение · Билет любого цвета'])
+  expect(placementIcons.every(icon => icon.text() === '' && icon.get('use').attributes('href')?.endsWith('#ticket'))).toBe(true)
+  expect(restored.findAll('.tablet-queue .tablet-reward-icon[data-color]').map(icon => [icon.attributes('data-color'), icon.attributes('title')]))
+    .toEqual([['B', 'Награда за наём · Коричневый билет'], ['R', 'Награда за наём · Розовый билет'], ['any', 'Награда за наём · Билет любого цвета']])
   await cells[0]!.trigger('click')
   await restored.get('form').trigger('submit')
   await restored.findAll('button').find(item => item.text() === 'Отправить ход')!.trigger('click')
@@ -699,9 +764,35 @@ it('при нехватке монет для покупки требует до
   await view.get('button.artwork-card[data-playable="true"]').trigger('click')
   await view.get('[data-choice="purchase-type"] button[data-value="regular"]').trigger('click')
   expect(view.findAll('[data-choice="target-influence"] button').map(item => item.attributes('data-value'))).toEqual(['0'])
+  expect(view.get('[data-choice="target-influence"] button[data-value="0"]').text()).toBe('0 · +3 монеты')
   expect(button('Подтвердить ход').attributes('disabled')).toBeDefined()
   await view.get('[data-choice="target-influence"] button[data-value="0"]').trigger('click')
   expect(button('Подтвердить ход').attributes('disabled')).toBeUndefined()
+})
+
+it('показывает итоговую известность при рекламе с учётом цены рекламы и предела известности', async () => {
+  const initial = response()
+  const data = {...initial, projection: {...initial.projection,
+    players: initial.projection.players.map(player => player.id === owner ? {...player, influence: 15} : player),
+    playerBoards: initial.projection.playerBoards.map(board => board.playerId === owner
+      ? {...board, galleristPosition: 'LOC-SALES_OFFICE'} : board),
+    artistMarket: {slots: [{...artist, isOpen: true, fame: 16, promotionLevel: 1}]},
+    promotionSupply: {tokenIdsByLevel: {...initial.projection.promotionSupply.tokenIdsByLevel, 2: ['PROMOTION-2-1']}},
+  }}
+  transport.invoke.mockResolvedValue({data, error: null})
+  const view = mount(GameSession, {props: {profileId: owner, initialGame: readGameView(data, gameId, owner)!}})
+  await flushPromises()
+  const button = (label: string) => view.findAll('button').find(item => item.text() === label)!
+  await button('Основное действие').trigger('click')
+  await view.get('button[aria-label="Медиацентр"][data-playable="true"]').trigger('click')
+  await view.get('button[aria-label="Рекламировать художника"][data-playable="true"]').trigger('click')
+  await button('Пропустить шаг').trigger('click')
+  await view.get('button.artist-card[data-playable="true"]').trigger('click')
+  const payment = view.get('[data-choice="target-influence"]')
+  expect(payment.get('p').text()).toContain('16 → 17')
+  expect(payment.findAll('button.turn-choice-option').map(option => option.text())).toEqual([
+    '0 · известность 16 → 19 (+3)', '5 · известность 16 → 19 (+3)', '10 · известность 16 → 18 (+2)',
+  ])
 })
 
 it.each([false, true])('учитывает проданную работу и предлагает свободные клетки для жетона рынка (%s)', async ownsToken => {

@@ -14,6 +14,9 @@
 }
 
 body:has(.account-shell) { margin: 0; }
+@media (min-width: 951px) {
+  .account-shell:has(.game-table) { height: 100dvh; display: flex; flex-direction: column; }
+}
 .account-shell :where(*, *::before, *::after) { box-sizing: border-box; }
 
 .account-topbar {

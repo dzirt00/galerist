@@ -1,12 +1,13 @@
 import {setupComponentCatalog as catalog, getTurnDraftRewardOrders, getTurnDraftVisitorMovementOptions,
   calculateArtworkPurchaseFameGain, calculateInfluenceAfterGain, getTurnDraftPaymentOptions, getTurnDraftFameOptions, hasCollectorCapacity,
+  calculateAdditionalFameFromInfluenceSpend, calculateCoinsFromInfluenceSpend,
   calculateArtworkPurchaseCost, calculateIntermediateIncome, determineAvailableMarketColumns, getArtworkPurchasePlacementError,
   marketColumns, previewTurnDraftVisitorMovement, replaceUnavailableTicket,
   type LocationActionCommand, type ManagementActionCommand,
   type OrderRewardAction, type OrderRewardChoices, type SetupTicketColor, type StartingLocationId} from '@galerist/game-engine'
 import type {ChoiceField, ChoiceOption} from '../TurnChoiceFields.vue'
 import {artistLabel, artworkLabel, genres, orderLabel, orderPlacementRewardLabel, ticketColors, visitors} from './game-labels'
-import {reputationDetails} from './scoring-labels'
+import {coinLabel, reputationDetails} from './scoring-labels'
 import type {OrderRevealView, PlayingProjection} from './game-validation'
 
 export const locationActions = {
@@ -292,14 +293,22 @@ export function turnChoices(projection: PlayingProjection, owner: Board, playerI
     }
   }
 
-  function payment(cost: number, budget?: number) {
+  function payment(cost: number, budget = influence) {
     const options = paymentOptions(cost, budget)
-    return field('target-influence', 'Остаток влияния после оплаты',
-      idOptions(options.targetInfluences.map(String)), !options.canPayWithCoins)
+    return field('target-influence', 'Остаток влияния после оплаты', options.targetInfluences.map(target => ({
+      value: String(target), label: `${target} · +${coinLabel(calculateCoinsFromInfluenceSpend(budget, target))}`,
+    })), !options.canPayWithCoins)
   }
-  function famePayment(budget: number, baseFame: number, id = 'target-influence') {
-    return field(id, 'Остаток влияния после повышения известности',
-      idOptions(getTurnDraftFameOptions(budget, baseFame).map(String)), false)
+  function famePayment(budget: number, currentFame: number, baseFameGain: number, id = 'target-influence') {
+    const baseFame = Math.min(19, currentFame + baseFameGain)
+    const options = getTurnDraftFameOptions(budget, baseFame).map(target => {
+      const fame = Math.min(19, baseFame + calculateAdditionalFameFromInfluenceSpend(budget, target))
+      return {value: String(target), label: `${target} · известность ${currentFame} → ${fame} (+${fame - currentFame})`}
+    })
+    return {
+      ...field(id, 'Остаток влияния после повышения известности', options, false),
+      description: `Без дополнительной траты влияния · ${currentFame} → ${baseFame}`,
+    }
   }
   const movementLabels = {other_vestibule: 'чужой вестибюль → площадь', plaza: 'площадь → вестибюль', own_vestibule: 'вестибюль → галерея'}
   function orderTicket(action?: OrderRewardAction) {
@@ -379,7 +388,7 @@ export function turnChoices(projection: PlayingProjection, owner: Board, playerI
           field('purchase-type', 'Способ покупки', [{value: buyerTarget.purchaseType, label: buyerTarget.purchaseType === 'contract' ? 'По контракту' : 'Обычная'}]),
           paymentField!,
           ...(baseFameGain && buyerTarget.fame !== null ? [famePayment(
-            selectedPayment ? Number(selectedPayment.value) : influence, buyerTarget.fame + baseFameGain, 'fame-influence')] : []),
+            selectedPayment ? Number(selectedPayment.value) : influence, buyerTarget.fame, baseFameGain, 'fame-influence')] : []),
           ...purchaseTickets(definition?.ticketReward, values),
         ] : [])]
       }
@@ -393,7 +402,7 @@ export function turnChoices(projection: PlayingProjection, owner: Board, playerI
         ...rewardFields(token?.reward, values),
         ...(token && token.influenceCost <= influence && artist?.fame != null ? [famePayment(token.reward === 'INFLUENCE'
           ? calculateInfluenceAfterGain(influence - token.influenceCost, galleryIncome.influence)
-          : influence - token.influenceCost, artist.fame + 1 + promotionCollectors)] : [])]
+          : influence - token.influenceCost, artist.fame, 1 + promotionCollectors)] : [])]
       }
       case 'hireAssistants': {
         const count = Number(values.count)

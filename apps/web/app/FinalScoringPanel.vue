@@ -2,6 +2,7 @@
 import {computed, ref} from 'vue'
 import type {ConsequenceAction} from './types/playing-action'
 import {artworkLabel, genres} from './utils/game-labels'
+import {coinLabel} from './utils/scoring-labels'
 import type {GameView} from './utils/lobby-validation'
 
 const props = defineProps<{game: Exclude<GameView, {phase: 'setup'}>, profileId: string, locked: boolean}>()
@@ -19,7 +20,7 @@ const auction = computed(() => props.game.finalAuctionChoice)
 const chooser = computed(() => props.game.players.find(player => player.id === auction.value?.playerId))
 const canChoose = computed(() => chooser.value?.id === props.profileId)
 const artworkOptions = computed(() => auction.value?.artworks.map(artwork => ({
-  id: artwork.id, label: `${artworkLabel(artwork.id)} · ${genres[artwork.genre]}`,
+  id: artwork.id, title: artworkLabel(artwork.id), genre: genres[artwork.genre], price: coinLabel(artwork.coins),
 })) ?? [])
 const choice = computed(() => {
   const goal = goalType.value
@@ -51,21 +52,37 @@ function advance() {
   <section v-else aria-label="Финальный подсчёт">
     <h3>{{ stageLabel }}</h3>
     <p v-if="chooser" role="status">Работу выбирает {{ chooser.name }}</p>
-    <form v-if="!auction || canChoose" @submit.prevent="advance">
+    <form v-if="!auction || canChoose" class="scoring-form" @submit.prevent="advance">
       <template v-if="auction">
-        <label for="auction-artwork">Работа на аукционе</label>
-        <select id="auction-artwork" v-model="artworkId" required :disabled="locked">
-          <option value="">Выберите работу</option>
-          <option v-for="artwork in artworkOptions" :key="artwork.id" :value="artwork.id">{{ artwork.label }}</option>
-        </select>
-        <label for="auction-goal">Карта целей</label>
-        <select id="auction-goal" v-model="goalType" required :disabled="locked">
-          <option value="">Выберите карту</option>
-          <option value="curator">Куратор</option>
-          <option value="dealer">Дилер</option>
-        </select>
+        <fieldset class="auction-options" :disabled="locked">
+          <legend>Работа на аукционе</legend>
+          <label v-for="artwork in artworkOptions" :key="artwork.id" class="auction-option">
+            <input v-model="artworkId" type="radio" name="auction-artwork" :value="artwork.id" required>
+            <span class="auction-option-details">
+              <strong>{{ artwork.title }}</strong>
+              <span>{{ artwork.genre }} · {{ artwork.price }}</span>
+            </span>
+          </label>
+        </fieldset>
+        <div class="auction-goal">
+          <label for="auction-goal">Карта целей</label>
+          <select id="auction-goal" v-model="goalType" required :disabled="locked">
+            <option value="">Выберите карту</option>
+            <option value="curator">Куратор</option>
+            <option value="dealer">Дилер</option>
+          </select>
+        </div>
       </template>
       <button type="submit" :disabled="!canAdvance">{{ choiceLabel }}</button>
     </form>
   </section>
 </template>
+
+<style scoped>
+.scoring-form, .auction-options, .auction-goal { display: grid; gap: 8px; }
+.auction-options { min-inline-size: 0; margin: 0; padding: 8px; border: 1px solid currentColor; border-radius: 6px; }
+.auction-option { display: flex; align-items: flex-start; gap: 8px; padding: 8px; border-radius: 4px; background: rgb(128 128 128 / 15%); }
+.auction-option-details { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.auction-goal select, .scoring-form button { min-width: 0; }
+.scoring-form button { white-space: normal; }
+</style>

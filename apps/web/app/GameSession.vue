@@ -280,7 +280,7 @@ onUnmounted(() => {
     <a :href="gameLink">Ссылка на партию</a>
     <slot name="account" />
   </nav>
-  <section :aria-label="title">
+  <section :aria-label="title" :class="{'active-game-session': tableGame}">
     <section v-if="turnTimeout" class="starting-locations" role="dialog" aria-labelledby="turn-timeout-title">
       <h3 id="turn-timeout-title">Время хода истекло</h3>
       <p>Ход игрока «{{ timeoutPlayerName }}» приостановлен.</p>
@@ -317,7 +317,7 @@ onUnmounted(() => {
         <p role="status">{{ setupMessage }}</p>
         <p>Поставив галериста, вы получите жетон репутации этой локации. Награда жетона начисляется при финальном подсчёте.</p>
         <button v-if="showBotChoice" type="button" :disabled="!canSelectBotLocation" @click="chooseBotLocation">Назначить локацию боту</button>
-        <button v-if="showStart" type="button" :disabled="!canStart" @click="startGame">Начать обычную игру</button>
+        <button v-if="showStart" type="button" class="start-game-button" :disabled="!canStart" @click="startGame">Начать обычную игру</button>
       </template>
     </GameTable>
     <template v-else>
@@ -337,7 +337,7 @@ onUnmounted(() => {
         </li>
       </ul>
       <button v-if="showBotChoice" type="button" :disabled="!canSelectBotLocation" @click="chooseBotLocation">Назначить локацию боту</button>
-      <button v-if="showStart" type="button" :disabled="!canStart" @click="startGame">Начать обычную игру</button>
+      <button v-if="showStart" type="button" class="start-game-button" :disabled="!canStart" @click="startGame">Начать обычную игру</button>
     </section>
     <p v-if="activePlayer" role="status">Активный игрок: {{ activePlayer.name }}</p>
     <GoalCards :goals="game.goals" />
@@ -349,6 +349,9 @@ onUnmounted(() => {
 
 <style scoped>
 .session-navigation {display:flex;justify-content:space-between;padding:12px 16px;background:#f0ebdc}
+@media (min-width:951px) {
+  .active-game-session {display:flex;flex-direction:column;flex:1;min-height:0}
+}
 .starting-locations {max-width:740px;padding:16px;border:1px solid #d5dacb;border-radius:8px;background:#f0ebdc;color:#283d34}
 .starting-locations h3 {margin-top:0;font:24px Georgia,serif}
 .starting-locations ul {display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;list-style:none;padding:0}
@@ -357,4 +360,8 @@ onUnmounted(() => {
 .starting-locations > button {background:#315c51;color:#fff}
 .starting-locations button:disabled {opacity:.65}
 .starting-locations button:focus-visible {outline:2px solid #177d79;outline-offset:2px}
+button.start-game-button {width:100%;padding:10px 14px;border:1px solid #274c42;border-radius:6px;background:#315c51;color:#fff;font:inherit;font-weight:700;white-space:normal;cursor:pointer}
+button.start-game-button:enabled:hover {background:#274c42}
+button.start-game-button:disabled {opacity:.65;cursor:default}
+button.start-game-button:focus-visible {outline:2px solid #177d79;outline-offset:2px}
 </style>

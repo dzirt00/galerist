@@ -27,6 +27,31 @@ const emit = defineEmits<{confirmTurn: [command: PlayingAction, version: number]
 const tablet = ref<HTMLDialogElement>()
 const tabletOpen = ref(false)
 const tabletChoiceHeading = ref<HTMLElement>()
+const boardViewport = ref<HTMLElement>()
+const boardContent = ref<HTMLElement>()
+const boardFit = ref({'--board-scale': 1, '--board-offset': '0px'})
+watch([boardViewport, boardContent], ([viewport, content], _, onCleanup) => {
+  if (!viewport || !content || typeof ResizeObserver === 'undefined') return
+
+  const fit = () => {
+    const width = Math.max(content.offsetWidth, content.scrollWidth)
+    const height = Math.max(content.offsetHeight, content.scrollHeight)
+    const availableWidth = viewport.clientWidth
+    const availableHeight = viewport.clientHeight
+    if (!width || !height || !availableWidth || !availableHeight) return
+    const scale = Math.min(1, availableWidth / width, availableHeight / height)
+    boardFit.value = {
+      '--board-scale': scale,
+      '--board-offset': `${(availableWidth - width * scale) / 2}px`,
+    }
+  }
+
+  const observer = new ResizeObserver(fit)
+  observer.observe(viewport)
+  observer.observe(content)
+  onCleanup(() => observer.disconnect())
+  fit()
+}, {flush: 'post'})
 const panel = ref<'turn' | 'journal' | 'card'>('turn')
 const selectedCardId = ref('')
 const showJournal = computed(() => panel.value === 'journal')
@@ -237,9 +262,14 @@ const boardOrders = computed(() => Object.entries(board.value?.boardOrders ?? {}
   status: item.orderStatus === 'completed' ? 'Выполнен' : item.orderStatus === 'unfulfilled' ? 'Открыт' : '',
   reward: board.value?.orderRewardSides[slot] === 'coins' ? 'Монеты' : board.value?.orderRewardSides[slot] === 'influence' ? 'Влияние' : '',
 })))
+const influencePlayers = computed(() => (projection.value?.players ?? []).map(player => ({
+  id: player.id, seat: seatByPlayer.value.get(player.id), influence: player.influence,
+  label: `${labelByPlayer.value.get(player.id)} · ${player.influence}`,
+})))
 const influenceTrack = computed(() => Array.from({length: 36}, (_, value) => {
   const coins = calculateFinalInfluenceCoins(value)
   return {value, current: resources.value?.influence === value, milestone: value % 5 === 0,
+    players: influencePlayers.value.filter(player => player.influence === value),
     coins: value === 0 || coins !== calculateFinalInfluenceCoins(value - 1) ? coins : null}
 }))
 const reputationCount = computed(() => Object.keys(board.value?.boardReputationTokens ?? {}).length)
@@ -429,39 +459,42 @@ function chooseLocation(id: StartingLocationId) {
 
 <template>
   <section v-if="projection" class="game-table" aria-label="Игровой стол" :data-setup="isSetup">
-    <header class="game-table-header">
-      <strong>Г / ГАЛЕРИСТ</strong>
-      <span class="game-participants">Игроков: {{ game.players.length }}</span>
-      <nav aria-label="Игровой экран">
-        <button type="button" aria-haspopup="dialog" aria-controls="player-tablet" :aria-expanded="tabletOpen" @click="openTablet">Мой планшет</button>
-        <button type="button" :aria-pressed="showJournal" @click="toggleJournal">Журнал</button>
-        <slot name="navigation" />
-      </nav>
-    </header>
-    <div class="game-turn-header">
-    <div class="game-status">
-      <h2>{{ heading }}</h2>
-      <div class="game-status-items">
-        <span class="round-badge">{{ phaseLabel }} · Раунд {{ projection.round }}</span>
-        <template v-if="resources">
-          <span class="resource" aria-label="Монеты"><BoardIcon name="money" /><b>{{ resources.coins }}</b></span>
-          <span class="resource" aria-label="Влияние"><BoardIcon name="influence" /><b>{{ resources.influence }}</b></span>
-          <span class="resources">
-            <span v-for="(label, color) in ticketColors" :key="color" class="ticket" :data-color="color" :title="label">{{ resources.ticketsByColor[color] }}</span>
-          </span>
-        </template>
-        <GameTurnClock v-if="game.turnClock && clockPlayer" :deadline-at="game.turnClock.deadlineAt" :player-name="clockPlayer.name" />
+    <div class="game-table-top">
+      <header class="game-table-header">
+        <strong>Г / ГАЛЕРИСТ</strong>
+        <span class="game-participants">Игроков: {{ game.players.length }}</span>
+        <nav aria-label="Игровой экран">
+          <button type="button" aria-haspopup="dialog" aria-controls="player-tablet" :aria-expanded="tabletOpen" @click="openTablet">Мой планшет</button>
+          <button type="button" :aria-pressed="showJournal" @click="toggleJournal">Журнал</button>
+          <slot name="navigation" />
+        </nav>
+      </header>
+      <div class="game-turn-header">
+        <div class="game-status">
+          <h2>{{ heading }}</h2>
+          <div class="game-status-items">
+            <span class="round-badge">{{ phaseLabel }} · Раунд {{ projection.round }}</span>
+            <template v-if="resources">
+              <span class="resource" aria-label="Монеты"><BoardIcon name="money" /><b>{{ resources.coins }}</b></span>
+              <span class="resource" aria-label="Влияние"><BoardIcon name="influence" /><b>{{ resources.influence }}</b></span>
+              <span class="resources">
+                <span v-for="(label, color) in ticketColors" :key="color" class="ticket" :data-color="color" :title="label">{{ resources.ticketsByColor[color] }}</span>
+              </span>
+            </template>
+            <GameTurnClock v-if="game.turnClock && clockPlayer" :deadline-at="game.turnClock.deadlineAt" :player-name="clockPlayer.name" />
+          </div>
+        </div>
+        <div v-if="modes.length" class="game-modes" role="group" :aria-label="modeTitle">
+          <button v-for="item in modes" :key="item.value" type="button" :aria-pressed="item.selected" :disabled="item.disabled" @click="chooseMode(item.value)">
+            {{ item.label }}
+          </button>
+          <span class="game-next-step" role="status">{{ activeField?.label }}</span>
+        </div>
       </div>
     </div>
-    <div v-if="modes.length" class="game-modes" role="group" :aria-label="modeTitle">
-      <button v-for="item in modes" :key="item.value" type="button" :aria-pressed="item.selected" :disabled="item.disabled" @click="chooseMode(item.value)">
-        {{ item.label }}
-      </button>
-      <span class="game-next-step" role="status">{{ activeField?.label }}</span>
-    </div>
-    </div>
     <div class="game-workspace">
-      <div class="game-board">
+      <div ref="boardViewport" class="game-board-viewport" :style="boardFit">
+      <div ref="boardContent" class="game-board">
         <section class="orders-bar" aria-label="Открытые заказы и касса">
           <strong class="orders-heading">Открытые<br>заказы</strong>
           <div class="open-orders">
@@ -532,8 +565,9 @@ v-if="cell.id && (cell.assistant || cell.token)" type="button" class="market-pie
                     <button
 v-if="cell.id && cell.icon" type="button" class="market-bid" :data-playable="boardTargets.has(cell.id)"
                       :aria-label="boardTargets.get(cell.id)?.label ?? cell.assistant ?? cell.reward" @click="inspectCard(cell.id)">
-                      <template v-if="cell.assistant"><BoardIcon name="staff" />{{ cell.assistant }}</template>
+                      <BoardIcon v-if="cell.assistant" name="staff" />
                       <BoardIcon v-else :name="cell.icon" />
+                      <span>{{ cell.assistant ?? cell.reward }}</span>
                     </button>
                   </td>
                 </tr>
@@ -580,15 +614,17 @@ v-for="action in item.actions" :key="action.value" type="button" :disabled="!act
                   <div class="artwork-tiles">
                     <template v-for="work in gallery.artworks" :key="work.artworkId">
                       <button
-                        v-if="boardTargets.has(work.artworkId)" type="button" class="artwork-tile art" data-playable="true"
-                        :data-genre="work.genre" :aria-label="boardTargets.get(work.artworkId)?.label" :aria-describedby="work.priceId"
+                        v-if="boardTargets.has(work.artworkId)" type="button" class="artwork-tile" data-playable="true"
+                        :aria-label="boardTargets.get(work.artworkId)?.label" :aria-describedby="work.priceId"
                         :title="work.title" @click="chooseOnBoard(work.artworkId)">
+                        <span class="art artwork-preview" :data-genre="work.genre" aria-hidden="true" />
                         <span class="artwork-tile-caption">
                           <span class="artwork-tile-genre">{{ work.genreLabel }}</span>
                           <span :id="work.priceId" class="artwork-tile-price">{{ work.price }}</span>
                         </span>
                       </button>
-                      <span v-else class="artwork-tile art" :data-genre="work.genre" :title="work.title">
+                      <span v-else class="artwork-tile" :title="work.title">
+                        <span class="art artwork-preview" :data-genre="work.genre" aria-hidden="true" />
                         <span class="artwork-tile-caption">
                           <span class="artwork-tile-genre">{{ work.genreLabel }}</span>
                           <span class="artwork-tile-price">{{ work.price }}</span>
@@ -667,11 +703,25 @@ v-for="action in item.actions" :key="action.value" type="button" :disabled="!act
             <span class="promotion-cost"><BoardIcon name="influence" />{{ item.influenceCost }}</span>
           </button>
         </div>
-        <ol class="influence-track" aria-label="Шкала влияния">
-          <li v-for="item in influenceTrack" :key="item.value" :aria-current="item.current" :data-milestone="item.milestone">
-            <span>{{ item.value }}</span><small v-if="item.coins !== null" class="coin" title="Монеты при финальном подсчёте">{{ item.coins }}</small>
-          </li>
-        </ol>
+        <section class="influence-scale" aria-label="Шкала влияния">
+          <ul class="influence-players" aria-label="Влияние игроков">
+            <li v-for="player in influencePlayers" :key="player.id">
+              <span class="influence-marker" :data-seat="player.seat" aria-hidden="true">{{ player.seat }}</span>
+              <span>{{ player.label }}</span>
+            </li>
+          </ul>
+          <ol class="influence-track" aria-label="Деления шкалы влияния">
+            <li v-for="item in influenceTrack" :key="item.value" :aria-current="item.current" :data-milestone="item.milestone">
+              <span>{{ item.value }}</span><small v-if="item.coins !== null" class="coin" title="Монеты при финальном подсчёте">{{ item.coins }}</small>
+              <div v-if="item.players.length" class="influence-markers">
+                <span
+                  v-for="player in item.players" :key="player.id" class="influence-marker"
+                  :data-seat="player.seat" role="img" :aria-label="player.label" :title="player.label">{{ player.seat }}</span>
+              </div>
+            </li>
+          </ol>
+        </section>
+      </div>
       </div>
       <aside class="turn-panel">
         <p class="network-status" role="status">{{ networkStatus }} · версия {{ game.stateVersion }}</p>

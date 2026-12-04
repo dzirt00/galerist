@@ -8,10 +8,9 @@
   --choice-edge: #29212e;
   --choice-ring: inset 0 0 0 2px var(--choice-fill), 0 0 0 2px var(--choice-edge);
   --board-gap: 8px;
-  min-height: 740px;
-  height: 100dvh;
+  min-height: max(740px, 100dvh);
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(min-content, 1fr) auto;
   gap: var(--board-gap);
   padding: 0 12px 10px;
   color: var(--ink);
@@ -73,7 +72,7 @@
   color: #fff4dc;
 }
 .game-status h2 { font: 25px/1 Georgia, serif; }
-.game-turn-header { display: grid; gap: 5px; }
+.game-turn-header { display: grid; gap: 0; }
 .game-modes {
   display: flex;
   align-items: center;
@@ -125,7 +124,8 @@
 .ticket[data-color="R"] { background: #a33172; color: #fff; }
 
 .game-workspace { display: grid; grid-template-columns: minmax(0, 1fr) clamp(220px, 20vw, 300px); gap: 12px; min-height: 0; }
-.game-board { display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; gap: var(--board-gap); min-width: 0; min-height: 0; }
+.game-board-viewport { display: grid; min-width: 0; min-height: 0; }
+.game-board { display: grid; grid-template-rows: auto minmax(min-content, 1fr) auto auto; gap: var(--board-gap); min-width: 0; min-height: 0; }
 .orders-bar, .promotion-supply {
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -166,8 +166,8 @@
 
 .game-field {
   display: grid;
-  grid-template-columns: minmax(0, clamp(132px, 13vw, 250px)) minmax(0, 1fr) minmax(0, clamp(154px, 16vw, 306px));
-  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, clamp(165px, 15vw, 250px)) minmax(0, 1fr) minmax(0, clamp(154px, 16vw, 306px));
+  grid-template-rows: minmax(min-content, 1fr);
   gap: var(--board-gap);
   min-height: 0;
   border: 2px solid #eeead7a6;
@@ -177,7 +177,7 @@
   box-shadow: 0 2px 12px #344c3526;
 }
 .market-surface, .artist-row { min-width: 0; border: 1px solid var(--line); border-radius: 5px; background: #9fb6a9f2; }
-.market-surface { display: flex; flex-direction: column; padding: 5px; overflow: auto; }
+.market-surface { display: flex; flex-direction: column; padding: 5px; }
 .market-surface h3, .artist-row h3 { font-size: 12px; }
 .market-surface h3 { text-transform: uppercase; }
 .market-surface table { flex: 1; width: 100%; table-layout: fixed; border-spacing: 4px; font-size: 11px; }
@@ -200,25 +200,28 @@
 .market-column-influence .board-icon { width: 12px; height: 12px; }
 .market-surface tbody th { color: #754d42; }
 .market-cell { border: 1px solid #b6c4b5; border-radius: 4px; background: #d5dfd0; text-align: center; overflow-wrap: anywhere; }
-.market-cell .market-piece {
-  display: inline-grid;
+.market-cell .market-piece, .market-cell .market-bid {
+  display: grid;
   place-items: center;
   gap: 2px;
-  max-width: 100%;
+  width: 100%;
+  min-height: 48px;
   padding: 3px;
   border-radius: 4px;
   background: #f3efdf;
   box-shadow: 2px 2px #798c7a;
   font-size: 10px;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
 }
-.market-cell .market-bid { width: 100%; padding: 2px; border: 0; background: transparent; overflow-wrap: anywhere; }
+.market-cell :is(.market-piece, .market-bid) .board-icon { width: 18px; height: 18px; }
 .coin { display: inline-grid; place-items: center; width: 24px; height: 24px; border: 1px solid #f0d7b1; border-radius: 50%; background: #936347; color: #fff; }
 
 .museum {
   --museum-side: clamp(69px, 7.3vw, 142px);
   display: grid;
   grid-template-columns: var(--museum-side) repeat(2, minmax(0, 1fr)) var(--museum-side);
-  grid-template-rows: auto minmax(0, 1fr) minmax(58px, .39fr) minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(min-content, 1fr) auto minmax(min-content, 1fr) auto;
   gap: 5px clamp(4px, 1.5vw, 28px);
   grid-template-areas:
     ". sales sales ."
@@ -261,7 +264,6 @@
 .location:is([data-location="LOC-INTERNATIONAL_MARKET"], [data-location="LOC-ARTISTS_COLONY"]) {
   width: 100%;
   flex-direction: column;
-  grid-row: 2 / 5;
   align-self: center;
   text-align: center;
 }
@@ -321,10 +323,9 @@
 .gallery-frame {
   display: flex;
   flex-direction: column;
-  flex: 1;
+  flex: 1 0 auto;
   width: 100%;
   min-height: 0;
-  overflow: hidden;
   border: 1px solid var(--seat-color);
   border-radius: 6px;
   background: #edead7;
@@ -344,17 +345,25 @@
 .gallery-heading small { white-space: nowrap; font-size: 10px; }
 .gallery-room {
   display: flex;
-  flex: 1;
-  justify-content: safe flex-end;
+  flex: 1 0 auto;
+  justify-content: space-between;
   flex-direction: column;
   align-items: center;
-  min-height: 0;
-  overflow: auto;
-  gap: 3px;
-  padding: 7% 9% 5%;
-  background: url("./gallery-room.svg") center / 94% 96% no-repeat;
+  min-height: 100px;
+  gap: 10px;
+  padding: 10px;
+  border-top: 1px solid #d0c8b3;
+  border-radius: 0 0 5px 5px;
+  background: #e8e2d2;
 }
-.artwork-tiles { display: flex; justify-content: space-around; flex-wrap: wrap; gap: 4px; width: 100%; }
+.artwork-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; width: 100%; }
+.gallery-room .visitor-row {
+  width: 100%;
+  padding: 4px;
+  border-radius: 4px;
+  background: #d7dbc5;
+}
+.gallery-room .visitor-row:empty { display: none; }
 .game-table .artwork-tile {
   display: inline-flex;
   align-items: flex-end;
@@ -364,6 +373,16 @@
   border: 2px solid #8a7355;
   border-radius: 3px;
 }
+.gallery-room .artwork-tiles .artwork-tile {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  align-items: stretch;
+  min-width: 0;
+  min-height: 0;
+  background: #f4efdf;
+}
+.artwork-preview { width: 100%; aspect-ratio: 1; }
+.gallery-room .artwork-tile-price { white-space: normal; }
 .artwork-tile-caption {
   display: flex;
   justify-content: center;
@@ -398,17 +417,16 @@
 .visitor[data-color="B"] { color: #946040; }
 .visitor[data-color="R"] { color: #bd3d80; }
 .vestibule {
-  width: min(74%, 160px);
+  width: min(100%, 290px);
   display: grid;
   justify-items: center;
   padding: 4px 7px;
   border: 2px dashed var(--seat-color);
-  border-radius: 50%;
+  border-radius: 18px;
   background: repeating-linear-gradient(45deg, #d4d8c3 0 1px, transparent 1px 5px), #e5e6d3;
   box-shadow: 1px 3px #687465;
 }
 .vestibule .visitor-row { min-height: 23px; }
-.vestibule .visitor-row, .plaza .visitor-row { max-height: 58px; overflow: auto; }
 .plaza {
   grid-area: plaza;
   z-index: 1;
@@ -418,11 +436,11 @@
   align-self: center;
   justify-self: center;
   gap: 2px;
-  width: clamp(92px, 11vw, 215px);
+  width: 100%;
   min-height: 60px;
   padding: clamp(5px, 1.45vh, 16px) 8px;
   border: 3px solid #fcf8e9;
-  border-radius: 50%;
+  border-radius: 22px;
   background: #b4c29d;
   box-shadow: inset 0 0 0 9px #e9e9d8;
   text-align: center;
@@ -430,7 +448,7 @@
 .plaza strong { font: 14px Georgia, serif; text-transform: uppercase; }
 .plaza .visitor-row { min-height: 20px; }
 
-.artists-surface { display: grid; grid-template-rows: repeat(4, minmax(0, 1fr)); gap: 5px; min-width: 0; min-height: 0; }
+.artists-surface { display: grid; grid-template-rows: repeat(4, minmax(min-content, 1fr)); gap: 5px; min-width: 0; min-height: 0; }
 .artist-row { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 3px; padding: 4px; }
 .artist-row h3 { display: flex; align-items: center; gap: 3px; font-weight: 400; }
 .artist-row h3 .board-icon { width: 18px; height: 18px; }
@@ -459,7 +477,6 @@
   -webkit-line-clamp: 2;
   line-height: 1.1;
 }
-.market-piece > span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .location-actions .location-token { max-width: 100%; }
 .location-token small { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .location-token-text { min-width: 0; }
@@ -505,6 +522,11 @@
 .promotion-count b { border-radius: 4px; padding: 3px 7px; background: #82455f; box-shadow: 2px 2px #82455f69; color: white; }
 .promotion-cost { color: #8c3265; }
 .promotion-cost .board-icon { width: 16px; height: 16px; }
+.influence-scale { display: grid; gap: 6px; }
+.influence-players { display: flex; flex-wrap: wrap; gap: 4px 12px; list-style: none; padding: 0; margin: 0; }
+.influence-players li { display: flex; align-items: center; gap: 4px; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
+.influence-marker { display: inline-grid; flex: 0 0 auto; place-items: center; width: 16px; height: 16px; border: 2px solid var(--seat-color, #31574b); border-radius: 50%; background: #f6f1e4; color: #23382f; font: 700 10px/1 Arial, sans-serif; }
+.influence-markers { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; }
 .influence-track { display: grid; grid-template-columns: repeat(36, minmax(0, 1fr)); gap: 2px; list-style: none; padding: 0; margin: 0; text-align: center; }
 .influence-track li { display: grid; justify-items: center; align-content: start; gap: 1px; min-height: 34px; position: relative; font-size: 11px; }
 .influence-track li > span { width: 100%; background: #eeeadd; border-radius: 2px; line-height: 20px; }
@@ -632,23 +654,50 @@
   .artwork-fame .board-icon { width: 12px; height: 12px; }
   .artist-row h3 { font-size: 11px; }
   .market-surface table { border-spacing: 2px; font-size: 10px; }
-  .market-piece .board-icon { width: 15px; height: 15px; }
   .gallery-heading { padding: 3px 5px; }
   .gallery-heading h3 { font-size: 13px; }
-  .gallery-room { padding-block: 4px; }
   .gallery-room .visitor .board-icon { width: 18px; height: 18px; }
   .player-summary:has(.tablet-options) .summary-chip, .player-summary:has(.tablet-options) .mini-works { display: none; }
 }
 @media (max-height: 920px) {
-  .game-table-header { min-height: 42px; }
+  .game-table-header { min-height: 36px; padding-block: 0; }
+  .game-table-header nav :deep(button) { padding-block: 4px; }
+  .game-status { min-height: 36px; padding-block: 2px; }
   .orders-bar { min-height: 48px; }
   .promotion-supply { min-height: 45px; }
   .promotion-supply .promotion-token { padding-block: 3px; }
   .player-summary { min-height: 62px; }
   .museum { padding-block: 4px; }
 }
+@media (min-width: 951px) {
+  .game-table {
+    height: 100dvh;
+    min-height: 0;
+    flex: 1;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  .game-board-viewport {
+    position: relative;
+    overflow: clip;
+    overflow-clip-margin: 4px;
+  }
+  .game-board-viewport > .game-board {
+    position: absolute;
+    inset: 0 0 auto;
+    transform: translateX(var(--board-offset, 0px)) scale(var(--board-scale, 1));
+    transform-origin: top left;
+  }
+}
+@media (min-width: 951px) and (max-height: 920px) {
+  .game-field { padding-block: 4px; }
+  .museum { row-gap: 4px; }
+  .museum .location { min-height: 42px; }
+  .gallery-room { min-height: 84px; gap: 5px; padding: 6px 8px; }
+  .gallery-room .visitor-row, .vestibule { padding-block: 2px; }
+  .plaza { min-height: 48px; padding-block: 6px; }
+  .market-cell :is(.market-piece, .market-bid) { min-height: 42px; }
+}
 @media (max-width: 950px) {
-  .game-table { height: auto; grid-template-rows: auto auto 1fr auto; }
   .game-workspace { grid-template-columns: minmax(0, 1fr); }
   .game-field { min-height: 515px; }
   .turn-panel { max-height: 600px; }
@@ -659,20 +708,39 @@
   .game-participants { display: none; }
   .game-status-items { justify-content: flex-start; }
   .game-field { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
-  .museum { order: -1; min-height: 440px; }
+  .museum {
+    order: -1;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto;
+    grid-template-areas:
+      "sales sales"
+      "gallery-one gallery-two"
+      "market artists"
+      "plaza plaza"
+      "gallery-three gallery-four"
+      "media media";
+  }
   .open-orders { flex-basis: 100%; }
   .artists-surface { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto; }
   .artist-cards { min-height: 84px; }
-  .influence-track { grid-template-columns: repeat(18, minmax(0, 1fr)); }
+  .influence-track { grid-template-columns: repeat(12, minmax(0, 1fr)); }
   .promotion-supply { flex-wrap: wrap; }
   .promotion-supply > strong { width: 100%; }
 }
-@media (max-width: 1279px) and (max-height: 820px) {
-  .gallery-room { flex-direction: row; justify-content: space-between; align-items: safe center; gap: 2px; padding: 2px 6px; }
-  .gallery-room .artwork-tiles { width: auto; gap: 2px; }
-  .gallery-room .artwork-tile { min-height: 19px; }
-  .gallery-room .visitor-row { justify-content: flex-end; gap: 0; }
-  .gallery-room .visitor .board-icon { width: 14px; height: 14px; }
+@media (min-width: 951px) {
+  .museum {
+    grid-template-areas:
+      ". sales sales ."
+      "gallery-one gallery-one gallery-two gallery-two"
+      "market plaza plaza artists"
+      "gallery-three gallery-three gallery-four gallery-four"
+      ". media media .";
+  }
+  .artwork-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .artwork-preview { width: min(100%, clamp(32px, 8dvh, 88px)); justify-self: center; }
+}
+@media (min-width: 681px) and (max-width: 1279px) {
+  .influence-track { grid-template-columns: repeat(18, minmax(0, 1fr)); }
 }
 @media (forced-colors: active) {
   .game-table button[data-playable="true"],
