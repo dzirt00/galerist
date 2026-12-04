@@ -72,7 +72,7 @@ const isPlayingProjectionShape = isObject({
     'LOC-SALES_OFFICE': nullable(isAssistant), 'LOC-INTERNATIONAL_MARKET': nullable(isAssistant),
   }),
   plazaVisitors: isArrayOf(isVisitor),
-  visitorBag: isObject({visitorCount: isCount}),
+  visitorBag: isObject({visitorCount: isCount, visitorCountsByType: isObject({W: isCount, B: isCount, R: isCount})}),
   vestibuleVisitors: isArrayOf(isObject({playerId: isUUID, vestibuleVisitor: isVisitor})),
   availableArtworkSales: isArrayOf(isObject({orderId: isId, artworkId: isId})),
   pendingEjectionOpportunity: nullable(isObject({playerId: isUUID,

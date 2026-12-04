@@ -114,7 +114,7 @@ describe('ARTIST-001/002 public opening', () => {
     const result = openArtist(input, {...request, visitorType: 'B'})
     expect(result.state.playerBoards[0]!.gallery.visitors).toContainEqual(visitor)
     expect(projectGameForViewer(result.state, request.playerId).visitorBag)
-      .toEqual({visitorCount: before.visitorBag.visitors.length - 1})
+      .toEqual({visitorCount: before.visitorBag.visitors.length - 1, visitorCountsByType: {B: 3, R: 5, W: 2}})
     expect(() => openArtist(state, {...request, visitorType: 'B'})).toThrow('Selected visitor unavailable')
     expect(input).toEqual(before)
   })

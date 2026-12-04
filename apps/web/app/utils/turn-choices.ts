@@ -60,9 +60,11 @@ export function turnChoices(projection: PlayingProjection, owner: Board, playerI
     celebrities: owner.gallery.visitors.filter(visitor => visitor.type === 'R').length})
   const canTakeCollector = hasCollectorCapacity(owner.soldArtworkIds.length, collectorCount)
   const canTakeVisitor = (visitor: Visitor) => visitor.type !== 'W' || canTakeCollector
+  const bagVisitorTypes = catalog.ticketColors.filter(type =>
+    projection.visitorBag.visitorCountsByType[type] > 0 && (type !== 'W' || canTakeCollector))
   const hasVisitorRewardChoice = plazaVisitors.length
     ? plazaVisitors.some(canTakeVisitor)
-    : projection.visitorBag.visitorCount > 0
+    : bagVisitorTypes.length > 0
   const closedArtists = owner.contract ? [] : artistMarket.slots.filter(item => {
     const setup = artistSetup.slots.find(setup => setup.artistId === item.artistId)
     return !item.isOpen && setup?.availableSignatureTokenIds.length && setup.bonus &&
@@ -251,8 +253,8 @@ export function turnChoices(projection: PlayingProjection, owner: Board, playerI
           return [field(prefix + 'reward-visitor', 'Посетитель с площади', visitorOptions(eligible.filter(canTakeVisitor)))]
         }
         return projection.visitorBag.visitorCount > 0
-          ? [{...field(prefix + 'reward-visitor-type', 'Выберите посетителя из мешочка', catalog.ticketColors
-            .filter(value => value !== 'W' || (reward !== 'VISITOR-BR' && canTakeCollector)).map(value => ({value, label: visitors[value]}))),
+          ? [{...field(prefix + 'reward-visitor-type', 'Выберите посетителя из мешочка', bagVisitorTypes
+            .filter(value => value !== 'W' || reward !== 'VISITOR-BR').map(value => ({value, label: visitors[value]}))),
           description: 'Выбранный посетитель сразу отправится в вашу галерею.'}]
           : []
       }
@@ -514,7 +516,11 @@ export function turnChoices(projection: PlayingProjection, owner: Board, playerI
     const usedAssistant = precedingAction?.claimReputationToken?.assistantId ?? precedingAction?.placeAuctionBid?.assistantId
     const available = assistantsAfterMovement(values).filter(item => item.value !== usedAssistant)
     const soldOrderId = precedingAction?.artworkSale?.orderId
-    const returnedAssistant = soldOrderId && Object.values(owner.boardOrders).find(order => order.orderId === soldOrderId)?.assistant
+    const replacedSlot = precedingAction?.receiveOrder?.orderActions?.find(action => action.typeAction === 'ACCEPT_ORDER')?.orderSlot
+    const releasedOrder = replacedSlot === undefined
+      ? Object.values(owner.boardOrders).find(order => order.orderId === soldOrderId)
+      : owner.boardOrders[replacedSlot]
+    const returnedAssistant = releasedOrder?.assistant
     const hiredAssistants = owner.assistants.assistantHireQueueIds.slice(0, precedingAction?.hireAssistants?.countAssistants ?? 0)
     const added = [...hiredAssistants, ...(returnedAssistant && available.filter(item => item.source === 'office').length < 4 ? [returnedAssistant] : [])]
     return [...available, ...added.map(value => ({value, label: `Офис · ${value}`, source: 'office' as const}))]

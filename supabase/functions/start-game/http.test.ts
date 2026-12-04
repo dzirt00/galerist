@@ -103,7 +103,14 @@ Deno.test('start-game uses the engine on the server and projects the saved setup
     assert.equal(first.projection.phase, 'setup')
     assert.deepEqual(first.projection.config, {playerCount: 2})
     assert.deepEqual(first.projection.privateGoals.goalsByPlayer, {[owner]: state.privateGoals.goalsByPlayer[owner]})
-    assert.deepEqual(first.projection.visitorBag, {visitorCount: state.visitorBag.visitors.length})
+    assert.deepEqual(first.projection.visitorBag, {
+      visitorCount: state.visitorBag.visitors.length,
+      visitorCountsByType: {
+        W: state.visitorBag.visitors.filter((visitor: {type: string}) => visitor.type === 'W').length,
+        B: state.visitorBag.visitors.filter((visitor: {type: string}) => visitor.type === 'B').length,
+        R: state.visitorBag.visitors.filter((visitor: {type: string}) => visitor.type === 'R').length,
+      },
+    })
     assert.deepEqual(first.projection.internationalMarket.locationReputationTokens, state.internationalMarket.locationReputationTokens)
     assert.equal('snapshot' in first, false)
     const second = await (await get(member)).json()

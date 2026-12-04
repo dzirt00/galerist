@@ -53,7 +53,7 @@ function response(viewer = owner, confirmed = false) {
       internationalMarket: {marketAssistants: [], marketReputationCells: [], locationReputationTokens: []},
       assistantByLocation: {'LOC-ARTISTS_COLONY': null, 'LOC-MEDIA_CENTER': null,
         'LOC-SALES_OFFICE': null, 'LOC-INTERNATIONAL_MARKET': null},
-      plazaVisitors: [], visitorBag: {visitorCount: 20}, vestibuleVisitors: [], availableArtworkSales: [], pendingEjectionOpportunity: null,
+      plazaVisitors: [], visitorBag: {visitorCount: 20, visitorCountsByType: {W: 6, B: 7, R: 7}}, vestibuleVisitors: [], availableArtworkSales: [], pendingEjectionOpportunity: null,
       pendingStartingReputation: false,
     },
   }
@@ -72,6 +72,35 @@ function mountSession(viewer = owner) {
   expect(view).not.toBeNull()
   return mount(GameSession, {props: {profileId: viewer, initialGame: view!}})
 }
+
+it('показывает публичные данные чужого планшета и личные цели только на своём', async () => {
+  const initial = response()
+  const data = {...initial, projection: {...initial.projection,
+    players: initial.projection.players.map(player => player.id === member ? {...player, coins: 23} : player),
+    playerBoards: initial.projection.playerBoards.map(board => board.playerId === member ? {
+      ...board, boardOrders: {...board.boardOrders,
+        1: {orderId: 'ORDER-01', orderStatus: 'unfulfilled', assistant: 'guest-assistant'},
+      },
+    } : board),
+  }}
+  transport.invoke.mockResolvedValue({data, error: null})
+  const view = mount(GameSession, {props: {profileId: owner, initialGame: readGameView(data, gameId, owner)!}})
+  await flushPromises()
+  await view.get('button[aria-label="Открыть планшет · Борис"]').trigger('click')
+  const tablet = view.get('#player-tablet')
+  expect(tablet.attributes('open')).toBeDefined()
+  expect(tablet.get('h3').text()).toContain('Борис')
+  expect(tablet.get('.tablet-tickets [title="Монеты"]').text()).toBe('23')
+  expect(tablet.get('.tablet-order').text()).toContain('Открыт')
+  expect(tablet.find('.tablet-goals').exists()).toBe(false)
+  expect(tablet.find('[data-playable="true"]').exists()).toBe(false)
+
+  await tablet.get('.tablet-close').trigger('click')
+  await view.get('.tablet-toggle').trigger('click')
+  expect(tablet.get('h3').text()).toContain('Анна')
+  expect(tablet.get('.tablet-tickets [title="Монеты"]').text()).toBe('6')
+  expect(tablet.find('.tablet-goals').exists()).toBe(true)
+})
 
 it('вписывает игровое поле в доступную высоту и восстанавливает размер при увеличении окна', async () => {
   let resize = () => {}
@@ -536,6 +565,7 @@ it('показывает жанры заказов и проданных раб�
 it('требует выбрать тип посетителя из мешочка перед подтверждением хода', async () => {
   const initial = response()
   const data = {...initial, projection: {...initial.projection,
+    visitorBag: {visitorCount: 13, visitorCountsByType: {W: 6, B: 0, R: 7}},
     plazaVisitors: [{id: 'plaza-investor', type: 'B'}],
     playerBoards: initial.projection.playerBoards.map(board => board.playerId === owner ? {
       ...board, boardOrders: {...board.boardOrders,
@@ -559,7 +589,7 @@ it('требует выбрать тип посетителя из мешочк�
 
   const choice = view.get('[data-choice="management-reward-visitor-type"]')
   expect(choice.get('legend').text()).toBe('Выберите посетителя из мешочка')
-  expect(choice.findAll('button').map(option => option.text())).toEqual(['Инвестор', 'Знаменитость', 'Коллекционер'])
+  expect(choice.findAll('button').map(option => option.text())).toEqual(['Знаменитость', 'Коллекционер'])
   expect(button('Подтвердить ход').attributes('disabled')).toBeDefined()
   expect(transport.invoke.mock.calls.some(([endpoint]) => endpoint === 'submit-action')).toBe(false)
   await choice.get('button[data-value="R"]').trigger('click')
@@ -606,7 +636,12 @@ it('показывает новые карты только после подт�
   expect(revealedCard.text()).toBe('Фотография')
   expect(revealedCard.findAll('svg')).toHaveLength(2)
   expect(revealedCard.attributes('title')).toBe('Фотография · Новый заказ')
-  expect(wrapper.get('[aria-label="Открытые заказы и касса"]').text()).not.toContain('ORDER-')
+  const ordersBar = wrapper.get('[aria-label="Открытые заказы, касса и мешочек"]')
+  expect(ordersBar.text()).not.toContain('ORDER-')
+  expect(ordersBar.text()).toContain('Мешочек · 20')
+  expect(ordersBar.text()).toContain('Коллекционер 6')
+  expect(ordersBar.text()).toContain('Инвестор 7')
+  expect(ordersBar.text()).toContain('Знаменитость 7')
   expect(wrapper.text()).toContain('Новые заказы открыты')
   expect(wrapper.findAll('button').some(item => item.text() === 'Открыть новые заказы')).toBe(false)
   expect(wrapper.find('[data-choice="order-mode"] button[data-value="DECLINE"]').exists()).toBe(true)
@@ -709,6 +744,43 @@ it('разрешает выбрать посетителя с покупаемо
     actions: [expect.objectContaining({type: 'perform_turn', management: {
       timing: 'after_location', command: {
         category: 'management_action', visitorMovementSteps: [{visitorId: 'visitor-work', destination: 'vestibule'}],
+      },
+    }})],
+  })})
+})
+
+it('позволяет назначить на новый заказ помощника с заменённой карты при пустом офисе', async () => {
+  const initial = response()
+  const data = {...initial, projection: {...initial.projection,
+    playerBoards: initial.projection.playerBoards.map(board => board.playerId === owner ? {
+      ...board, assistants: {...board.assistants, assistantOfficeIds: []},
+      boardOrders: {...board.boardOrders, 1: {orderId: 'ORDER-03', orderStatus: 'completed', assistant: 'assistant-1'}},
+    } : board),
+  }}
+  transport.invoke.mockResolvedValue({data, error: null})
+  const view = mount(GameSession, {props: {profileId: owner, initialGame: readGameView(data, gameId, owner)!}})
+  await flushPromises()
+  const button = (label: string) => view.findAll('button').find(item => item.text() === label)!
+  await button('Основное действие').trigger('click')
+  await view.get('button[aria-label="Отдел продаж"][data-playable="true"]').trigger('click')
+  await view.get('button[aria-label="Получить заказ"][data-playable="true"]').trigger('click')
+  await view.get('[data-choice="order-mode"] button[data-value="ACCEPT_ORDER"]').trigger('click')
+  await view.get('.order-card[data-playable="true"]').trigger('click')
+  await view.get('[data-tablet-choice="1"]').trigger('click')
+  await button('Управление').trigger('click')
+  await button('После действия локации').trigger('click')
+  await button('Получить награду заказа').trigger('click')
+  await view.get('[data-tablet-choice="1"]').trigger('click')
+  const assistant = view.get('[data-tablet-choice="assistant-1"]')
+  expect(assistant.text()).toContain('Офис')
+  await assistant.trigger('click')
+  await view.get('.turn-draft').trigger('submit')
+  await button('Отправить ход').trigger('click')
+  expect(transport.invoke).toHaveBeenCalledWith('submit-action', {body: expect.objectContaining({
+    actions: [expect.objectContaining({type: 'perform_turn', management: {
+      timing: 'after_location', command: {
+        category: 'management_action',
+        orderCardReward: expect.objectContaining({orderSlot: 1, assistantId: 'assistant-1', assistantSource: 'office'}),
       },
     }})],
   })})

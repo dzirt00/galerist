@@ -234,7 +234,14 @@ describe('PROMO-001/PROMO-002: public atomic promotion', () => {
     expect(result.state.visitorBag.visitors).toEqual(state.visitorBag.visitors.filter(item => item.id !== visitor.id))
     expect(result.state.artworkMarket.remainingVisitorBag).toEqual(result.state.visitorBag)
     expect(result.events[2]).toEqual({ type: 'VisitorMoved', visitorId: visitor.id, from: 'visitorBag', to: 'gallery', playerId: request.playerId })
-    expect(projectGameForViewer(result.state, null).visitorBag).toEqual({ visitorCount: state.visitorBag.visitors.length - 1 })
+    expect(projectGameForViewer(result.state, null).visitorBag).toEqual({
+      visitorCount: state.visitorBag.visitors.length - 1,
+      visitorCountsByType: {
+        W: state.visitorBag.visitors.filter(item => item.type === 'W').length,
+        B: state.visitorBag.visitors.filter(item => item.type === 'B').length - 1,
+        R: state.visitorBag.visitors.filter(item => item.type === 'R').length,
+      },
+    })
     expect(() => advertisingArtist(base, {...request, visitorType: visitor.type})).toThrow('Selected visitor is unavailable')
     expect(state).toEqual(before)
   })

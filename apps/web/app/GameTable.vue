@@ -27,6 +27,7 @@ const emit = defineEmits<{confirmTurn: [command: PlayingAction, version: number]
   chooseStartingLocation: [locationId: StartingLocationId]}>()
 const tablet = ref<HTMLDialogElement>()
 const tabletOpen = ref(false)
+const tabletPlayerId = ref<string>()
 const tabletChoiceHeading = ref<HTMLElement>()
 const boardViewport = ref<HTMLElement>()
 const boardContent = ref<HTMLElement>()
@@ -62,6 +63,13 @@ const resources = computed(() => projection.value?.players.find(item => item.id 
 const activePlayer = computed(() => props.game.players.find(item => item.id === props.game.activePlayerId))
 const clockPlayer = computed(() => props.game.players.find(item => item.id === props.game.turnClock?.playerId))
 const viewer = computed(() => props.game.players.find(item => item.id === props.profileId))
+const viewedPlayerId = computed(() => tabletPlayerId.value ?? props.profileId)
+const isOwnTablet = computed(() => viewedPlayerId.value === props.profileId)
+const ownTabletOpen = computed(() => tabletOpen.value && isOwnTablet.value)
+const viewedBoard = computed(() => projection.value?.playerBoards.find(item => item.playerId === viewedPlayerId.value))
+const viewedResources = computed(() => projection.value?.players.find(item => item.id === viewedPlayerId.value))
+const viewedPlayerName = computed(() => props.game.players.find(item => item.id === viewedPlayerId.value)?.name)
+const tabletGoals = computed(() => isOwnTablet.value ? props.game.goals : undefined)
 const isSetup = computed(() => props.game.phase === 'setup')
 const returnToPanelLabel = computed(() => isSetup.value ? 'Вернуться к стартовым локациям' : 'Вернуться к ходу')
 const startingLocations = computed(() => {
@@ -133,6 +141,9 @@ const activeField = computed(() => interaction.value?.field)
 const modes = computed(() => interaction.value?.modes ?? [])
 const modeTitle = computed(() => consequence.value === 'ejection' ? 'Выдворение' : 'Выбор действия')
 const visitorTargets = computed(() => interaction.value?.visitorTargets)
+const bagVisitors = computed(() => (['W', 'B', 'R'] as const).map(type => ({
+  type, label: visitors[type], count: projection.value?.visitorBag.visitorCountsByType[type],
+})))
 const draftedVisitorSteps = computed(() => interaction.value?.visitorSteps ?? [])
 const visibleVisitorList = computed(() => {
   const view = projection.value
@@ -154,6 +165,7 @@ const movedToGallery = computed(() => draftedVisitorSteps.value.flatMap(step => 
 }))
 const galleryRows = computed(() => projection.value?.playerBoards.map(item => ({
   id: item.playerId, label: labelByPlayer.value.get(item.playerId), seat: seatByPlayer.value.get(item.playerId),
+  tabletLabel: item.playerId === props.profileId ? undefined : `Открыть планшет · ${labelByPlayer.value.get(item.playerId)}`,
   galleristHome: item.galleristPosition === 'HOME',
   artworks: item.gallery.artworkSlots.filter(work => work !== null).map(work => {
     const genre = artworkById.get(work.artworkId)?.genre
@@ -279,7 +291,7 @@ const tabletChoice = computed(() => Boolean(activeField.value && ['order-slot', 
   'reputation-order-slot', 'reward-slot', 'board-cell', 'reputation-cell', 'assistant', 'reward-assistant', 'leave-assistant'].includes(activeField.value.id)))
 const tabletOptions = computed(() => tabletChoice.value ? activeField.value?.options ?? [] : [])
 const hasTabletOptions = computed(() => tabletOptions.value.length > 0)
-const tabletField = computed(() => tabletOpen.value && hasTabletOptions.value ? activeField.value : undefined)
+const tabletField = computed(() => ownTabletOpen.value && hasTabletOptions.value ? activeField.value : undefined)
 const choosingStartingReputationCell = computed(() =>
   consequence.value === 'reputation' && activeField.value?.id === 'reputation-cell' && hasTabletOptions.value)
 const ticketChoice = computed(() => Boolean(activeField.value && /(^|-)(ticket-[12]|order-color|replace-[BRW])$/.test(activeField.value.id)))
@@ -379,14 +391,15 @@ function chooseOnBoard(id: string) {
   interaction.value?.changeField(activeField.value.id, option.value)
 }
 
-async function openTablet() {
+async function openTablet(playerId = props.profileId) {
   const dialog = tablet.value
-  if (!dialog || dialog.open) return
-  dialog.showModal()
+  if (!dialog || !projection.value?.playerBoards.some(item => item.playerId === playerId)) return
+  tabletPlayerId.value = playerId
+  if (!dialog.open) dialog.showModal()
   tabletOpen.value = true
   await nextTick()
   if (!dialog.open) return
-  const firstReputationCell = choosingStartingReputationCell.value
+  const firstReputationCell = isOwnTablet.value && choosingStartingReputationCell.value
     ? dialog.querySelector<HTMLButtonElement>('.reputation-cell[data-playable="true"]')
     : null
   const focusTarget = firstReputationCell ?? tabletChoiceHeading.value
@@ -465,7 +478,7 @@ function chooseLocation(id: StartingLocationId) {
         <strong>Г / ГАЛЕРИСТ</strong>
         <span class="game-participants">Игроков: {{ game.players.length }}</span>
         <nav aria-label="Игровой экран">
-          <button type="button" aria-haspopup="dialog" aria-controls="player-tablet" :aria-expanded="tabletOpen" @click="openTablet">Мой планшет</button>
+          <button type="button" aria-haspopup="dialog" aria-controls="player-tablet" :aria-expanded="ownTabletOpen" @click="openTablet()">Мой планшет</button>
           <button type="button" :aria-pressed="showJournal" @click="toggleJournal">Журнал</button>
           <slot name="navigation" />
         </nav>
@@ -496,7 +509,7 @@ function chooseLocation(id: StartingLocationId) {
     <div class="game-workspace">
       <div ref="boardViewport" class="game-board-viewport" :style="boardFit">
       <div ref="boardContent" class="game-board">
-        <section class="orders-bar" aria-label="Открытые заказы и касса">
+        <section class="orders-bar" aria-label="Открытые заказы, касса и мешочек">
           <strong class="orders-heading">Открытые<br>заказы</strong>
           <div class="open-orders">
             <div v-for="order in orders" :key="order.slot" class="order-slot">
@@ -522,6 +535,13 @@ function chooseLocation(id: StartingLocationId) {
               </button>
               <span v-else class="ticket" :data-color="ticket.color" :title="ticket.label"><BoardIcon name="ticket" />{{ ticket.count }}</span>
             </template>
+          </div>
+          <div class="visitor-bag">
+            <span>Мешочек · {{ projection.visitorBag.visitorCount }}</span>
+            <span v-for="visitor in bagVisitors" :key="visitor.type" class="visitor-bag-count">
+              <span class="market-visitor-icon" :data-color="visitor.type"><BoardIcon name="visitor" /></span>
+              {{ visitor.label }} {{ visitor.count }}
+            </span>
           </div>
         </section>
         <div class="game-field">
@@ -610,6 +630,9 @@ v-for="action in item.actions" :key="action.value" type="button" :disabled="!act
                 <header class="gallery-heading">
                   <h3 :title="gallery.label">{{ gallery.label }}</h3>
                   <small>Гостей: {{ gallery.visitors.length }}</small>
+                  <button
+                    v-if="gallery.tabletLabel" type="button" class="gallery-tablet" aria-haspopup="dialog"
+                    aria-controls="player-tablet" :aria-label="gallery.tabletLabel" @click="openTablet(gallery.id)">Планшет</button>
                 </header>
                 <div class="gallery-room">
                   <div class="artwork-tiles">
@@ -811,7 +834,7 @@ v-for="action in item.actions" :key="action.value" type="button" :disabled="!act
       </div>
       <button
         type="button" class="tablet-toggle" aria-haspopup="dialog" aria-controls="player-tablet"
-        :aria-expanded="tabletOpen" :data-playable="hasTabletOptions" @click="openTablet">
+        :aria-expanded="ownTabletOpen" :data-playable="hasTabletOptions" @click="openTablet()">
         <BoardIcon name="gallery" />
         <span>Развернуть планшет</span>
         <span class="tablet-toggle-arrow" aria-hidden="true">↑</span>
@@ -819,7 +842,7 @@ v-for="action in item.actions" :key="action.value" type="button" :disabled="!act
     </footer>
     <dialog id="player-tablet" ref="tablet" class="player-tablet" aria-labelledby="player-tablet-title" @click.self="dismissTablet" @close="tabletOpen = false">
       <header class="player-tablet-header">
-        <h3 id="player-tablet-title">Личный планшет · <span>{{ viewer?.name }}</span></h3>
+        <h3 id="player-tablet-title">Личный планшет · <span>{{ viewedPlayerName }}</span></h3>
         <button type="button" class="tablet-close" @click="tablet?.close()">Закрыть <span aria-hidden="true">×</span></button>
       </header>
       <p v-if="tabletField" ref="tabletChoiceHeading" class="tablet-step" role="status" tabindex="-1">
@@ -827,7 +850,7 @@ v-for="action in item.actions" :key="action.value" type="button" :disabled="!act
         <button v-if="!tabletField.required" type="button" @click="chooseOnTablet('')">Пропустить шаг</button>
       </p>
       <PlayerTablet
-        v-if="board" :board="board" :resources="resources" :goals="game.goals" :field="tabletField"
+        v-if="viewedBoard" :key="viewedPlayerId" :board="viewedBoard" :resources="viewedResources" :goals="tabletGoals" :field="tabletField"
         @choose="chooseOnTablet">
         <template #artwork="{artworkId, genre}"><ArtworkImage :artwork-id="artworkId" class="art tablet-art" :data-genre="genre" aria-hidden="true" /></template>
       </PlayerTablet>

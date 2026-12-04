@@ -15,7 +15,7 @@ import type {GameView} from './utils/lobby-validation'
 const props = defineProps<{
   board: PlayingProjection['playerBoards'][number]
   resources?: PlayingProjection['players'][number]
-  goals: GameView['goals']
+  goals?: GameView['goals']
   field?: ChoiceField
 }>()
 const emit = defineEmits<{choose: [value: string]}>()
@@ -237,7 +237,7 @@ function toggleOrderDetails(slot: number) {
       </div>
     </section>
 
-    <GoalCards class="tablet-goals" :goals="goals" />
+    <GoalCards v-if="goals" class="tablet-goals" :goals="goals" />
   </div>
 </template>
 

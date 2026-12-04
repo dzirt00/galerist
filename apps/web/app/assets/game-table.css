@@ -133,6 +133,9 @@
   background: var(--surface);
 }
 .orders-bar { min-height: 58px; flex-wrap: wrap; }
+.visitor-bag, .visitor-bag-count { display: flex; align-items: center; gap: 5px; }
+.visitor-bag { flex-wrap: wrap; gap: 8px; font-size: 12px; }
+.visitor-bag .board-icon { width: 16px; height: 16px; }
 .orders-heading { width: clamp(66px, 7vw, 116px); flex-shrink: 0; font-size: 12px; text-transform: uppercase; }
 .open-orders { flex: 1 1 310px; min-width: 0; }
 .order-slot { position: relative; flex: 1; min-width: 0; }
@@ -343,6 +346,7 @@
   background: var(--seat-color);
 }
 .gallery-heading small { white-space: nowrap; font-size: 10px; }
+.gallery-heading .gallery-tablet { flex-shrink: 0; padding: 2px 5px; font-size: 10px; }
 .gallery-room {
   display: flex;
   flex: 1 0 auto;

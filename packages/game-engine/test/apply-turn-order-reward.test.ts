@@ -56,6 +56,43 @@ function expectFrozen(value: unknown, frozen: boolean): void {
 }
 
 describe('TURN-002 / MGMT-004: order reward in a composed turn', () => {
+  it('reuses the assistant returned by replacing a completed order in the same turn', () => {
+    const { state: base, command, assistantId } = scenario('after_location')
+    const { playerId } = command
+    const orderId = base.orderMarket.visibleOrders[1]!
+    const visitor = base.visitorBag.visitors.find(item => item.type === 'R')!
+    const state: GameState = {
+      ...base,
+      plazaVisitors: [],
+      players: base.players.map(player => player.id === playerId ? { ...player, status: 'WAITING' } : player),
+      playerBoards: base.playerBoards.map(board => board.playerId === playerId ? {
+        ...board,
+        assistants: { ...board.assistants, office: 0, assistantOfficeIds: [] },
+        boardOrders: { ...board.boardOrders, 1: { ...board.boardOrders[1], orderStatus: 'completed', assistant: assistantId } },
+        orderRewardSides: { 1: 'coins' },
+      } : board),
+    }
+    const result = applyTurn(state, {
+      ...command,
+      movement: { category: 'movement', locationId: 'LOC-SALES_OFFICE' },
+      locationAction: { category: 'location_action', receiveOrder: {
+        orderActions: [{ typeAction: 'ACCEPT_ORDER', orderId, orderSlot: 1 }],
+      } },
+      management: { timing: 'after_location', command: { category: 'management_action',
+        orderCardReward: { orderSlot: 1, assistantId, assistantSource: 'office', choices: { visitorType: visitor.type } },
+      } },
+    })
+    const board = result.state.playerBoards.find(item => item.playerId === playerId)!
+    expect(board.boardOrders[1]).toEqual({ orderId, orderStatus: 'unfulfilled', assistant: assistantId })
+    expect(board.assistants.assistantOfficeIds).toEqual([])
+    expect(board.gallery.visitors).toContainEqual(visitor)
+    expect(result.events.filter(event => event.type === 'AssistantReturnedHome' || event.type === 'AssistantAssignedToOrder'))
+      .toEqual([
+        { type: 'AssistantReturnedHome', playerId, assistantId },
+        { type: 'AssistantAssignedToOrder', playerId, orderSlot: 1, orderId, assistantId },
+      ])
+  })
+
   for (const side of ['coins', 'influence'] as const) {
     it.each(['before_location', 'after_location'] as const)(`applies completed ${side} reward at %s`, timing => {
       const { state: base, command, assistantId } = scenario(timing)

@@ -36,6 +36,11 @@ export function projectGameForViewer(
   const playerBoard = viewerId === null ? undefined : state.playerBoards.find(board => board.playerId === viewerId)
   if (viewerId !== null && !playerBoard) throw new Error('Viewer player board is missing')
 
+  const visitorCountsByType = { W: 0, B: 0, R: 0 }
+  for (const visitor of state.visitorBag.visitors) {
+    visitorCountsByType[visitor.type]++
+  }
+
   const projection = {
     config: { playerCount: state.config.playerCount },
     players: state.players,
@@ -65,7 +70,7 @@ export function projectGameForViewer(
       slots: state.artistSetup.slots,
       unusedBonusCount: state.artistSetup.unusedBonuses.length,
     },
-    visitorBag: { visitorCount: state.visitorBag.visitors.length },
+    visitorBag: { visitorCount: state.visitorBag.visitors.length, visitorCountsByType },
     internationalMarket: {
       marketAssistants: state.internationalMarket.marketAssistants,
       marketReputationCells: state.internationalMarket.marketReputationCells,
