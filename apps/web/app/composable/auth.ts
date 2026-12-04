@@ -1,5 +1,5 @@
 import {useNuxtApp} from 'nuxt/app'
-import {computed, onMounted, onUnmounted, ref, watch} from 'vue'
+import {onMounted, onUnmounted, ref} from 'vue'
 import {isProfile} from '../utils/lobby-validation'
 import {getSupabaseErrorMessage} from '../utils/api-errors'
 
@@ -8,8 +8,6 @@ interface Profile {
   created_at: string
   display_name: string
 }
-
-type Auth = 'signIn' | 'register'
 
 export function useProfile() {
   const {$supabase} = useNuxtApp()
@@ -92,12 +90,7 @@ export function useProfile() {
       if (active && event === 'SIGNED_OUT') clearSession()
     })
     unsubscribe = () => subscription.unsubscribe()
-    const params = new URLSearchParams(window.location.hash.slice(1))
-    if (params.has('error')) {
-      profileMessage.value = 'Ссылка недействительна или устарела. Запросите новую.'
-    } else {
-      await loadProfile()
-    }
+    await loadProfile()
   })
   onUnmounted(() => {
     active = false
@@ -112,86 +105,5 @@ export function useProfile() {
     loadProfile,
     isSigningOut,
     signOut,
-  }
-}
-
-export function useSignInLink() {
-  let isActive = true
-  const {$supabase} = useNuxtApp()
-  const email = ref('')
-  const isSubmitting = ref(false)
-  const signInMessage = ref('')
-  const authMode = ref<Auth>('signIn')
-  const displayName = ref<string>('')
-  const isRegistration = computed(() => (authMode.value === 'register'))
-  const handlerSubmitting = computed(() => isSubmitting.value ? 'Отправляем…' : 'Получить ссылку')
-
-  watch(() => authMode.value, () => {
-    if (authMode.value === 'signIn') {
-      displayName.value = ''
-    }
-  })
-
-  const sendSignInLink = async () => {
-    if (isSubmitting.value) return
-    if (authMode.value === 'signIn') {
-      isSubmitting.value = true
-      signInMessage.value = ''
-      try {
-        const response = await $supabase.auth.signInWithOtp(
-          {
-            email: email.value,
-            options: {
-              shouldCreateUser: false,
-            }
-          }
-        )
-        if (!isActive) return
-        signInMessage.value = response.error ? getSupabaseErrorMessage(response.error, 'Не удалось отправить письмо. Попробуйте ещё раз') : 'Письмо отправлено. Проверьте почту'
-      } catch {
-        if (isActive) signInMessage.value = 'Не удалось отправить письмо. Попробуйте ещё раз'
-      } finally {
-        if (isActive) isSubmitting.value = false
-      }
-    } else {
-      signInMessage.value = ''
-      const displayNameTrim = displayName.value.trim()
-      if (displayNameTrim === '' || displayNameTrim.length > 30) {
-        signInMessage.value = 'Имя должно быть не пустым'
-        return
-      }
-      isSubmitting.value = true
-      try {
-        const response = await $supabase.auth.signInWithOtp(
-          {
-            email: email.value,
-            options: {
-              shouldCreateUser: true,
-              data: {
-                display_name: displayName.value
-              }
-            }
-          })
-        if (!isActive) return
-        signInMessage.value = response.error ? getSupabaseErrorMessage(response.error, 'Не удалось отправить письмо. Попробуйте ещё раз') : 'Письмо отправлено. Проверьте почту'
-      } catch {
-        if (isActive) signInMessage.value = 'Не удалось отправить письмо. Попробуйте ещё раз'
-      } finally {
-        if (isActive) isSubmitting.value = false
-      }
-    }
-  }
-  onUnmounted(() => {
-    isActive = false
-  })
-  return {
-    email,
-    isSubmitting,
-    signInMessage,
-    handlerSubmitting,
-    sendSignInLink,
-    displayName,
-    isRegistration,
-    authMode,
   }
 }

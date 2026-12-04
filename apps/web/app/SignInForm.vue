@@ -1,73 +1,55 @@
 <script setup lang="ts">
-import {useSignInLink} from './composable/auth'
-import {computed} from 'vue'
+import {useNuxtApp} from 'nuxt/app'
+import {computed, onUnmounted, ref} from 'vue'
+import {getSupabaseErrorMessage} from './utils/api-errors'
 
-const emit = defineEmits<{
-  submit: []
-}>()
+const emit = defineEmits<{signedIn: []}>()
+const {$supabase} = useNuxtApp()
+const displayName = ref('')
+const isSubmitting = ref(false)
+const signInMessage = ref('')
+const submitLabel = computed(() => isSubmitting.value ? 'Входим…' : 'Войти в игру')
+let active = true
 
-const {
-  isSubmitting,
-  email,
-  sendSignInLink,
-  handlerSubmitting,
-  signInMessage,
-  displayName,
-  isRegistration,
-  authMode,
-} = useSignInLink()
-
-const submitSignInLink = async () => {
+async function signIn() {
   if (isSubmitting.value) return
-  emit('submit')
-  await sendSignInLink()
-}
-const typeAuth = () => {
-  if (isSubmitting.value) return
-  if (authMode.value === 'signIn') {
-    authMode.value = 'register'
-  } else {
-    authMode.value = 'signIn'
+  const name = displayName.value.trim()
+  const nameLength = Array.from(name).length
+  if (nameLength < 1 || nameLength > 30) {
+    signInMessage.value = 'Введите имя от 1 до 30 символов.'
+    return
+  }
+
+  const fallback = 'Не удалось войти. Попробуйте ещё раз.'
+  signInMessage.value = ''
+  isSubmitting.value = true
+  try {
+    const {data, error} = await $supabase.auth.signInAnonymously({options: {data: {display_name: name}}})
+    if (!active) return
+    if (error) signInMessage.value = getSupabaseErrorMessage(error, fallback)
+    else if (data.session) emit('signedIn')
+    else signInMessage.value = fallback
+  } catch {
+    if (active) signInMessage.value = fallback
+  } finally {
+    if (active) isSubmitting.value = false
   }
 }
-const textAuthButton = computed(() => isRegistration.value ? 'Перейти ко входу' : 'Перейти к регистрации')
-const authTitle = computed(() => isRegistration.value ? 'Регистрация' : 'Вход в кабинет')
+
+onUnmounted(() => { active = false })
 </script>
 
 <template>
   <header class="account-card__intro">
-    <h1>{{ authTitle }}</h1>
-    <p class="account-notice">Отправим ссылку для входа на вашу почту.</p>
+    <h1>Вход в игру</h1>
+    <p class="account-notice">Введите имя, которое увидят другие игроки. Сессия сохраняется в этом браузере.</p>
   </header>
-  <form class="account-auth-form" @submit.prevent="submitSignInLink">
+  <form class="account-auth-form" @submit.prevent="signIn">
     <div class="account-field">
-      <label for="email">Email</label>
-      <input
-        id="email"
-        v-model="email"
-        type="email"
-        autocomplete="email"
-        required
-        :disabled="isSubmitting"
-      >
+      <label for="displayName">Имя игрока</label>
+      <input id="displayName" v-model="displayName" type="text" autocomplete="nickname" required :disabled="isSubmitting">
     </div>
-    <div v-if="isRegistration" class="account-field">
-      <label for="displayName">Никнейм пользователя</label>
-      <input
-        id="displayName"
-        v-model.trim="displayName"
-        type="text"
-        autocomplete="nickname"
-        minlength="1"
-        maxlength="30"
-        required
-        :disabled="isSubmitting"
-      >
-    </div>
-    <button class="account-button--primary" type="submit" :disabled="isSubmitting">{{ handlerSubmitting }}</button>
-    <button class="account-auth-switch" type="button" :disabled="isSubmitting" @click="typeAuth">
-      {{ textAuthButton }}
-    </button>
+    <button class="account-button--primary" type="submit" :disabled="isSubmitting">{{ submitLabel }}</button>
   </form>
   <p v-if="signInMessage" class="account-auth-message" role="status">{{ signInMessage }}</p>
 </template>

@@ -56,9 +56,6 @@ const openCreateForm = () => {
 const closeCreateForm = () => {
   isCreateFormOpen.value = false
 }
-const clearProfileMessage = () => {
-  profileMessage.value = ''
-}
 const openLobby = (game: GameListItem) => {
   lobbyMessage.value = ''
   createdGame.value = game
@@ -229,7 +226,7 @@ onUnmounted(() => { restoreRequest++ })
         </div>
         <template v-else>
           <p v-if="statusMessage" class="account-auth-message" role="status">{{ statusMessage }}</p>
-          <SignInForm v-if="showSignIn" @submit="clearProfileMessage" />
+          <SignInForm v-if="showSignIn" @signed-in="loadProfile" />
         </template>
       </div>
       <div v-else-if="profile" class="account-card">
