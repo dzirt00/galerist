@@ -15,7 +15,7 @@ jobs:
       - name: Check database read through Supabase
         env:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY || vars.SUPABASE_PUBLISHABLE_KEY }}
         shell: bash
         run: |
           if [[ -z "$SUPABASE_URL" ]]; then
@@ -27,7 +27,7 @@ jobs:
             exit 1
           fi
           if [[ -z "$SUPABASE_PUBLISHABLE_KEY" ]]; then
-            echo "::error::Add SUPABASE_PUBLISHABLE_KEY under GitHub Actions Repository secrets."
+            echo "::error::Add SUPABASE_PUBLISHABLE_KEY under GitHub Actions Repository variables or Repository secrets."
             exit 1
           fi
           if [[ "$SUPABASE_PUBLISHABLE_KEY" != sb_publishable_* ]]; then
