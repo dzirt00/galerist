@@ -747,21 +747,72 @@
 }
 .board-reference > :not(summary) { margin-top: 8px; }
 .game-table { background: #f5ebd9; color: #2a221b; }
-.game-status { background: transparent; border: 0; color: inherit; }
-.game-status h2 {
-  padding: 7px 16px;
-  border-radius: 20px;
-  background: #135c52;
-  color: #fff9eb;
-  font: 700 clamp(16px, 2vw, 23px) / 1.15 Arial, sans-serif;
+.game-turn-header {
+  min-width: 0;
+  border: 2px solid #a9895e;
+  border-radius: 14px;
+  background: linear-gradient(145deg, #fff7e7, #e8d2ad);
+  box-shadow: inset 0 0 0 3px #fff8e8, 0 3px 9px #5c402b32;
 }
-.game-status-items .resource {
-  padding: 3px 9px;
-  border: 1px solid #cdbc9c;
-  border-radius: 20px;
-  background: #fff5df;
-  color: #2a221b;
+.game-turn-header .game-status {
+  min-width: 0;
+  min-height: 70px;
+  gap: 12px;
+  padding: 8px 14px;
+  border: 0;
+  background: transparent;
+  color: #35281e;
 }
+.game-turn-header .game-status h2 {
+  min-width: 0;
+  padding: 8px 15px;
+  border: 1px solid #0b493f;
+  border-radius: 8px;
+  background: linear-gradient(145deg, #216e5e, #10473f);
+  box-shadow: inset 0 0 0 2px #b8a77880, 0 2px 4px #5139273d;
+  color: #fff7df;
+  font: 700 clamp(16px, 1.8vw, 22px)/1.15 Georgia, serif;
+}
+.game-turn-header .game-status-items { gap: 7px; }
+.game-turn-header .round-badge,
+.game-turn-header .resource,
+.game-turn-header .resources,
+.game-turn-header .turn-clock {
+  display: inline-flex;
+  align-items: center;
+  min-height: 43px;
+  padding: 4px 9px;
+  border: 1px solid #c4a67b;
+  border-radius: 8px;
+  background: #fff6e4;
+  box-shadow: inset 0 0 0 1px #fffdf3, 0 2px 3px #61472825;
+  color: #382a20;
+}
+.game-turn-header .round-badge { gap: 5px; background: #efdbad; font-weight: 700; }
+.game-turn-header .round-badge .board-icon { width: 20px; height: 20px; color: #9b6930; }
+.game-turn-header .resource { gap: 6px; font-size: 16px; }
+.game-turn-header .resource > .board-icon { width: 31px; height: 31px; }
+.game-turn-header .resource > span { display: grid; gap: 1px; }
+.game-turn-header .resource small { color: #67513c; font-size: 10px; line-height: 1; }
+.game-turn-header .resource b { font-size: 16px; line-height: 1.1; }
+.game-turn-header .resources { gap: 6px; }
+.game-turn-header .ticket {
+  position: relative;
+  min-width: 34px;
+  height: 27px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--turn-ticket-color);
+}
+.game-turn-header .ticket[data-color="W"] { --turn-ticket-color: #d2b782; }
+.game-turn-header .ticket[data-color="B"] { --turn-ticket-color: #885335; }
+.game-turn-header .ticket[data-color="R"] { --turn-ticket-color: #aa3d70; }
+.game-turn-header .ticket .board-icon { width: 33px; height: 25px; filter: drop-shadow(0 1px 1px #523d3066); }
+.game-turn-header .ticket b { position: absolute; inset: 0; display: grid; place-items: center; color: #fff9e9; font-size: 12px; text-shadow: 0 1px 2px #443226; }
+.game-turn-header .ticket[data-color="W"] b { color: #443325; text-shadow: none; }
+.game-turn-header .turn-clock { gap: 6px; font-size: 12px; font-weight: 700; }
+.game-turn-header .turn-clock .board-icon { width: 25px; height: 25px; }
 .museum {
   padding: clamp(6px, 1vw, 16px);
   gap: clamp(6px, 1vw, 15px);
