@@ -900,7 +900,7 @@ it.each([false, true])('учитывает проданную работу и п
   expect(view.find('[data-tablet-choice="BOARD-REP-R3-L"]').exists()).toBe(true)
 })
 
-it('не подсвечивает действия выдворения без оставшегося влияния, билетов и заказов', async () => {
+it('автоматически пропускает выдворение без доступных действий', async () => {
   const initial = response(member, true)
   const data = {...initial, projection: {...initial.projection,
     players: initial.projection.players.map(player => player.id === member
@@ -912,14 +912,24 @@ it('не подсвечивает действия выдворения без �
     pendingEjectionOpportunity: {playerId: member, locationId: 'LOC-MEDIA_CENTER'},
     plazaVisitors: [{id: 'visitor-plaza', type: 'B'}],
   }}
-  transport.invoke.mockResolvedValue({data, error: null})
+  const settled = {...data, stateVersion: data.stateVersion + 1,
+    projection: {...data.projection, pendingEjectionOpportunity: null}}
+  let current: typeof data | typeof settled = data
+  transport.invoke.mockImplementation(async (endpoint: string) => {
+    if (endpoint === 'submit-action') current = settled
+    return {data: current, error: null}
+  })
   const view = mount(GameSession, {props: {profileId: member, initialGame: readGameView(data, gameId, member)!}})
   await flushPromises()
   const labels = view.findAll('button').map(item => item.text())
   expect(labels).not.toContain('Выполнить действие локации за влияние')
   expect(labels).not.toContain('Переместить посетителей')
   expect(labels).not.toContain('Получить награду заказа')
-  expect(labels).toContain('Пропустить действие выдворения')
+  expect(labels).not.toContain('Пропустить действие выдворения')
+  expect(transport.invoke).toHaveBeenCalledWith('submit-action', {body: expect.objectContaining({
+    stateVersion: data.stateVersion, actions: [{type: 'declineEjectionOpportunity'}],
+  })})
+  expect(transport.invoke.mock.calls.filter(([endpoint]) => endpoint === 'submit-action')).toHaveLength(1)
 })
 
 it('показывает выдворенному игроку действия его локации и принимает перемещение с поля', async () => {

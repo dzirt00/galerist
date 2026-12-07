@@ -5,6 +5,8 @@ import {createPinia, storeToRefs} from 'pinia'
 import {computed, onMounted, onUnmounted, ref, shallowRef, watch} from 'vue'
 import GameSessionFeedback from './GameSessionFeedback.vue'
 import GameTable from './GameTable.vue'
+import {getEjectionLocationActionTargetInfluence} from '@galerist/game-engine'
+import {turnChoices} from './utils/turn-choices'
 import {useGameSessionStore} from './stores/game-session'
 import type {PlayingAction} from './types/playing-action'
 import {getFunctionError, isGameEndedError} from './utils/api-errors'
@@ -31,7 +33,7 @@ const commandFallback = 'Не удалось подтвердить команд
 const handoffFallback = 'Ход сохранён, но передать его не удалось. Попробуйте ещё раз.'
 
 type Action = {type: 'chooseStartingLocation', locationId: StartingLocationId} |
-  {type: 'chooseBotStartingLocation'} | {type: 'startGame'} | PlayingAction
+  {type: 'startGame'} | PlayingAction
 type Request = {gameId: string, clientTurnId: string, stateVersion: number, actions: [Action]}
 const pendingRequest = shallowRef<Request | null>(null)
 const attemptedHandoffVersion = ref<number>()
@@ -55,14 +57,12 @@ const networkStatus = computed(() => {
 const isSetupComplete = computed(() => game.value.phase === 'setup' && game.value.setupStage === 'complete')
 const isOwner = computed(() => game.value.creatorId === props.profileId)
 const canChoose = computed(() => chooser.value?.id === props.profileId)
-const showStart = computed(() => isSetupComplete.value && isOwner.value)
-const showBotChoice = computed(() => isOwner.value && chooser.value?.kind === 'bot')
 const setupMessage = computed(() => {
   if (isSetupComplete.value) {
-    return isOwner.value ? 'Все стартовые локации выбраны.' : 'Все стартовые локации выбраны. Создатель комнаты запустит игру.'
+    return 'Все стартовые локации выбраны. Ожидаем начала партии.'
   }
   if (canChoose.value) return 'Ваш выбор. Нажмите на одну из свободных стартовых локаций.'
-  if (showBotChoice.value) return 'Сейчас очередь бота. Нажмите кнопку под списком, чтобы сервер назначил ему локацию.'
+  if (chooser.value?.kind === 'bot') return 'Сервер назначает боту стартовую локацию.'
   return chooser.value ? `Ожидаем выбор стартовой локации от игрока «${chooser.value.name}».` : ''
 })
 const canSubmit = computed(() => !isSubmitting.value && pendingRequest.value === null && !game.value.turnTimeout)
@@ -73,9 +73,22 @@ const canAdvanceSavedTurn = computed(() => {
   return canSubmit.value && Boolean(view.board) && view.activePlayerId === props.profileId && view.turnSubmitted &&
     !view.orderReveal && !view.board?.pendingStartingReputation && !view.board?.pendingEjectionOpportunity
 })
+const canAutoDeclineEjection = computed(() => {
+  const view = game.value
+  const projection = view.board
+  const opportunity = projection?.pendingEjectionOpportunity
+  if (!canSubmit.value || isReading.value || !view.turnSubmitted || !projection ||
+    opportunity?.playerId !== props.profileId || projection.pendingStartingReputation || view.orderReveal) return false
+  const board = projection.playerBoards.find(item => item.playerId === props.profileId)
+  const player = projection.players.find(item => item.id === props.profileId)
+  if (!board || !player) return false
+  const influence = getEjectionLocationActionTargetInfluence(player.influence)
+  const choices = turnChoices(projection, board, props.profileId, view.availableMarketColumns, undefined, influence)
+  return choices.managementOptions({}).length === 0 &&
+    (typeof influence !== 'number' || choices.availableLocationActions(opportunity.locationId, {}).length === 0)
+})
 const canRetryHandoff = computed(() => canAdvanceSavedTurn.value && attemptedHandoffVersion.value === game.value.stateVersion)
-const canStart = computed(() => showStart.value && canSubmit.value)
-const canSelectBotLocation = computed(() => showBotChoice.value && canSubmit.value)
+const canStart = computed(() => isSetupComplete.value && isOwner.value && canSubmit.value && !isReading.value)
 const canSelectLocation = computed(() => canChoose.value && canSubmit.value)
 const locationOptions = computed(() => game.value.phase === 'setup'
   ? game.value.availableStartingLocationIds.map(id => ({id, label: startingLocationLabels[id]}))
@@ -91,6 +104,8 @@ const showVoteCounts = computed(() => turnTimeout.value?.mode === 'vote')
 
 let active = true
 let refreshQueued = false
+let attemptedEjectionDeclineVersion: number | undefined
+let attemptedStartVersion: number | undefined
 let timer: ReturnType<typeof setInterval> | undefined
 let deadlineTimer: ReturnType<typeof setTimeout> | undefined
 let channel: ReturnType<typeof $supabase.channel> | undefined
@@ -138,12 +153,6 @@ const chooseLocation = (locationId: StartingLocationId) => {
   if (canSelectLocation.value && locationOptions.value.some(option => option.id === locationId)) {
     submit({type: 'chooseStartingLocation', locationId})
   }
-}
-const startGame = () => {
-  if (canStart.value) submit({type: 'startGame'})
-}
-const chooseBotLocation = () => {
-  if (canSelectBotLocation.value) submit({type: 'chooseBotStartingLocation'})
 }
 const submitTurn = (command: PlayingAction, version: number) => {
   if (canSubmit.value && version === game.value.stateVersion) submit(command)
@@ -259,6 +268,16 @@ onMounted(() => {
   document.addEventListener('visibilitychange', refreshWhenVisible)
   timer = setInterval(() => { void refresh() }, 30_000)
   scheduleDeadlineCheck()
+  watch([() => game.value.stateVersion, canStart], ([version, ready]) => {
+    if (!active || !ready || attemptedStartVersion === version) return
+    attemptedStartVersion = version
+    submit({type: 'startGame'})
+  }, {immediate: true})
+  watch([() => game.value.stateVersion, canAutoDeclineEjection], ([version, ready]) => {
+    if (!active || !ready || attemptedEjectionDeclineVersion === version) return
+    attemptedEjectionDeclineVersion = version
+    submit({type: 'declineEjectionOpportunity'})
+  }, {immediate: true})
   watch([() => game.value.stateVersion, canAdvanceSavedTurn, isReading], ([version, canAdvance, reading]) => {
     if (canAdvance && !reading && attemptedHandoffVersion.value !== version) advanceSavedTurn()
   }, {immediate: true})
@@ -328,8 +347,6 @@ onUnmounted(() => {
         <h3>Стартовая локация</h3>
         <p role="status">{{ setupMessage }}</p>
         <p>Поставив галериста, вы получите жетон репутации этой локации. Награда жетона начисляется при финальном подсчёте.</p>
-        <button v-if="showBotChoice" type="button" :disabled="!canSelectBotLocation" @click="chooseBotLocation">Назначить локацию боту</button>
-        <button v-if="showStart" type="button" class="start-game-button" :disabled="!canStart" @click="startGame">Начать обычную игру</button>
       </template>
     </GameTable>
     <template v-else>
@@ -348,8 +365,6 @@ onUnmounted(() => {
           <button type="button" :disabled="!canSelectLocation" @click="chooseLocation(location.id)">{{ location.label }}</button>
         </li>
       </ul>
-      <button v-if="showBotChoice" type="button" :disabled="!canSelectBotLocation" @click="chooseBotLocation">Назначить локацию боту</button>
-      <button v-if="showStart" type="button" class="start-game-button" :disabled="!canStart" @click="startGame">Начать обычную игру</button>
     </section>
     <p v-if="activePlayer" role="status">Активный игрок: {{ activePlayer.name }}</p>
     <GoalCards :goals="game.goals" />
@@ -398,8 +413,4 @@ onUnmounted(() => {
 .starting-locations > button {background:#315c51;color:#fff}
 .starting-locations button:disabled {opacity:.65}
 .starting-locations button:focus-visible {outline:2px solid #177d79;outline-offset:2px}
-button.start-game-button {width:100%;padding:10px 14px;border:1px solid #274c42;border-radius:6px;background:#315c51;color:#fff;font:inherit;font-weight:700;white-space:normal;cursor:pointer}
-button.start-game-button:enabled:hover {background:#274c42}
-button.start-game-button:disabled {opacity:.65;cursor:default}
-button.start-game-button:focus-visible {outline:2px solid #177d79;outline-offset:2px}
 </style>

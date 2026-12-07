@@ -22,6 +22,12 @@ const THRESHOLDS_BY_ARTIST_ID: Readonly<Record<string, readonly SaleValueThresho
   'ART-A-RED-10': [{ fame: 10, saleValue: 11 }, { fame: 12, saleValue: 14 }, { fame: 15, saleValue: 17 }, { fame: 19, saleValue: 20 }],
 })
 
+/** Пороги известности и соответствующие цены продажи работы. */
+export function getArtworkSaleValueThresholds(artistId: string): readonly SaleValueThreshold[] {
+  if (!Object.hasOwn(THRESHOLDS_BY_ARTIST_ID, artistId)) return []
+  return (THRESHOLDS_BY_ARTIST_ID[artistId] ?? []).map(threshold => ({ ...threshold }))
+}
+
 /** Возвращает цену продажи работы художника по таблице 17.3. */
 export function calculateArtworkSaleValue(artistId: string, fame: number): number {
   if (!Number.isSafeInteger(fame) || fame < 0) throw new Error('Invalid artist fame')

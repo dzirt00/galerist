@@ -21,3 +21,4 @@ export type { ConfirmedTurnCommand, LocationActionCommand, ManagementActionComma
 export type { StartingLocationId, SetupTicketColor } from './component-catalog.js'
 export type { AuctionAward, OrderCardReward, FinalScoringStage } from './types.js'
 export type { StartingReputationRequest } from './starting-reputation.js'
+export { getArtworkSaleValueThresholds } from './artwork-sale-value.js'

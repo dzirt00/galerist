@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed, nextTick, ref, watch} from 'vue'
-import {calculateFinalInfluenceCoins, marketColumns, setupComponentCatalog as catalog} from '@galerist/game-engine'
+import {calculateArtworkPurchaseCost, calculateFinalInfluenceCoins, getArtworkSaleValueThresholds, marketColumns, setupComponentCatalog as catalog} from '@galerist/game-engine'
 import BoardIcon from './BoardIcon.vue'
 import ArtworkImage from './ArtworkImage.vue'
 import BoardVisitor from './BoardVisitor.vue'
@@ -213,9 +213,16 @@ const artistRows = computed(() => (['D', 'A', 'S', 'P'] as const).map(id => {
     artists: projection.value?.artistMarket.slots.filter(item => item.genre === id).map(item => {
       const prepared = projection.value?.artistSetup.slots.find(slot => slot.artistId === item.artistId)
       const openingBonus = item.isOpen ? undefined : artistOpeningBonus(prepared?.bonus?.reward)
+      const initialFame = catalog.artists.find(artist => artist.id === item.artistId)?.initialFame
+      const purchaseCost = item.fame === null ? undefined
+        : calculateArtworkPurchaseCost('regular', initialFame ?? item.fame, item.fame)
+      const fameAndPurchaseCost = purchaseCost === undefined ? undefined : `${item.fame} / ${purchaseCost}`
+      const saleValueLines = getArtworkSaleValueThresholds(item.artistId).map(({fame, saleValue}) =>
+        `Известность от ${fame} → ${coinLabel(saleValue)}`)
       return {
         ...item, title: artistLabel(item.artistId), name: artistName(item.artistId),
-        status: item.isOpen ? `Известность ${item.fame}` : 'Закрыт',
+        status: item.isOpen ? `Известность / цена покупки · ${fameAndPurchaseCost ?? '—'}` : 'Закрыт',
+        fameAndPurchaseCost, saleValueLines,
         signatures: prepared?.availableSignatureTokenIds ?? [],
         openingBonus, bonusDescriptionId: openingBonus ? `artist-bonus-${item.artistId}` : undefined,
       }
@@ -342,6 +349,7 @@ const cardDetails = computed(() => {
       cards.set(artist.artistId, {title: artist.title, lines: [
         artist.status, ...(bonus ? [`Бонус открытия · ${bonus.label}. ${bonus.explanation}`] : []),
         `Реклама · ${artist.promotionLevel}`, `Доступно подписей · ${artist.signatures.length}`,
+        'Цена продажи работы', ...artist.saleValueLines,
       ]})
     }
     if (row.artwork) {
@@ -687,7 +695,7 @@ v-for="action in item.actions" :key="action.value" type="button" :disabled="!act
                     :data-playable="boardTargets.has(artist.artistId)" @click="inspectCard(artist.artistId)">
                     <BoardIcon :name="row.icon" />
                     <strong class="artist-name">{{ artist.name }}</strong>
-                    <span v-if="artist.isOpen" class="artist-fame" :title="artist.status"><BoardIcon name="star" /><span>Известность</span> {{ artist.fame }}</span>
+                    <span v-if="artist.isOpen" class="artist-fame" :title="artist.status"><BoardIcon name="star" /><span>Известность / покупка</span> {{ artist.fameAndPurchaseCost }}</span>
                     <small v-else-if="artist.openingBonus" :id="artist.bonusDescriptionId" class="artist-opening-bonus" :title="artist.openingBonus.explanation">
                       Бонус · {{ artist.openingBonus.label }}
                     </small>

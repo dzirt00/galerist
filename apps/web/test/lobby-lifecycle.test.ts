@@ -135,7 +135,7 @@ it('объясняет отказ запуска и оставляет сост�
   expect(owner.remove).not.toHaveBeenCalled()
 })
 
-it('два участника выбирают локации, подтверждают старт, догоняют версию и восстанавливают игру после F5', async () => {
+it('два участника выбирают локации, партия запускается автоматически и восстанавливается после F5', async () => {
   const locations = ['LOC-ARTISTS_COLONY', 'LOC-MEDIA_CENTER']
   let version = 0
   let phase = 'setup'
@@ -164,6 +164,7 @@ it('два участника выбирают локации, подтверж�
       version++
       if (action.type === 'startGame') {
         expect(viewer).toBe(fixture.owner)
+        expect(chooser).toBeNull()
         phase = 'regular_play'
       } else {
         expect(viewer).toBe(chooser)
@@ -197,10 +198,12 @@ it('два участника выбирают локации, подтверж�
   expect(owner.wrapper.text()).toContain('Версия партии 1')
   expect(owner.wrapper.text()).not.toContain('Медиацентр')
   await click(owner, 'Сообщество художников')
-  await click(owner, 'Начать обычную игру')
+  expect(owner.wrapper.text()).not.toContain('Начать обычную игру')
   expect(owner.wrapper.text()).toContain('Активный игрок: анна')
   expect(member.wrapper.text()).toContain('Версия партии 1')
   await signal(fixture.member, 3)
+  await signal(fixture.owner, 3)
+  expect(requests).toHaveLength(4)
   expect(member.wrapper.text()).toContain('Версия партии 3')
   expect(member.wrapper.text()).toContain('Активный игрок: анна')
   expect(member.wrapper.get('[aria-label="Куратор"]').text()).not.toContain('Фотографии ×2')
@@ -230,35 +233,44 @@ it('два участника выбирают локации, подтверж�
     .toEqual(['Создать новую комнату'])
 })
 
-it('показывает создателю выбор бота, затем разблокирует его собственные локации', async () => {
+it('разблокирует выбор локации игрока после автоматического выбора бота', async () => {
   const botId = '77777777-7777-4777-8777-777777777777'
   const base = setup(fixture.owner).data
   let version = 0
+  let refreshAfterBot = false
   const view = () => ({data: {...base, stateVersion: version, projection: {...base.projection,
     currentStartingLocationPlayerId: version === 0 ? botId : version === 1 ? fixture.owner : null,
     setupStage: version < 2 ? 'choosing_starting_locations' : 'complete',
+    phase: version < 3 ? 'setup' : 'regular_play',
+    activePlayerId: version < 3 ? null : fixture.owner,
     availableStartingLocationIds: ['LOC-ARTISTS_COLONY', 'LOC-MEDIA_CENTER'].slice(version),
     players: [base.projection.players[0], {id: botId, name: 'Бот', kind: 'bot'}],
   }}, error: null})
   const client = fixture.clients.get(fixture.owner)!
   client.invoke.mockImplementation(async (endpoint, options) => {
     if (endpoint.startsWith('get-games')) return {data: null, error: null}
-    if (endpoint.startsWith('start-game')) return view()
+    if (endpoint.startsWith('start-game')) {
+      if (options.method === 'GET' && refreshAfterBot) version = Math.max(version, 1)
+      return view()
+    }
     expect(endpoint).toBe('submit-action')
     expect(options.body.stateVersion).toBe(version)
-    if (version === 0) expect(options.body.actions).toEqual([{type: 'chooseBotStartingLocation'}])
-    else expect(options.body.actions).toEqual([{type: 'chooseStartingLocation', locationId: 'LOC-MEDIA_CENTER'}])
+    expect(options.body.actions).toEqual(version === 1
+      ? [{type: 'chooseStartingLocation', locationId: 'LOC-MEDIA_CENTER'}] : [{type: 'startGame'}])
     version++
     return view()
   })
   const {wrapper} = await mountMember(fixture.owner)
   const button = (label: string) => wrapper.findAll('button').find(item => item.text() === label)!
   expect(button('Медиацентр').attributes('disabled')).toBe('')
-  await button('Назначить локацию боту').trigger('click')
+  expect(button('Назначить локацию боту')).toBeUndefined()
+  expect(wrapper.text()).toContain('Сервер назначает боту стартовую локацию.')
+  refreshAfterBot = true
+  client.status('SUBSCRIBED')
   await flushPromises()
   expect(wrapper.text()).toContain('Ваш выбор')
   expect(button('Медиацентр').attributes('disabled')).toBeUndefined()
   await button('Медиацентр').trigger('click')
   await flushPromises()
-  expect(button('Начать обычную игру').attributes('disabled')).toBeUndefined()
+  expect(wrapper.text()).toContain('Активный игрок: анна')
 })
