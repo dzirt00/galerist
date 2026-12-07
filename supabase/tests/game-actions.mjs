@@ -271,5 +271,58 @@ export async function testGameActionsConcurrency({execute, concurrentSql}) {
     END $$;
     ROLLBACK;
   `)
-  console.log('PASS: competing actions, exact replay, atomic journal/snapshot/signal, order reveals, discovery, RLS, consequence clocks and saved-turn recovery')
+  execute(`
+    BEGIN;
+    DO $$
+    DECLARE
+      final_snapshot jsonb := '{"id":"${game}","phase":"finished","winnerIds":["${member}"]}';
+      final_action jsonb := '[{"type":"advanceFinalScoring"}]';
+      final_result jsonb;
+      finished_at_before_read timestamptz;
+    BEGIN
+      PERFORM public.purge_finished_game_actions();
+      IF NOT EXISTS (SELECT 1 FROM public.game_actions WHERE game_id = '${game}') THEN
+        RAISE EXCEPTION 'Cleanup removed the journal of an unfinished game';
+      END IF;
+
+      UPDATE public.game_snapshots SET state = jsonb_set(state, '{phase}', '"final_scoring"') WHERE game_id = '${game}';
+      final_result := public.save_game_action('${game}', '${member}', '${finishId}', 1,
+        final_action, final_snapshot, '[{"type":"GameFinished","gameId":"${game}"}]');
+      SELECT finished_at INTO finished_at_before_read FROM public.game_snapshots WHERE game_id = '${game}';
+      IF final_result->>'outcome' IS DISTINCT FROM 'saved' OR finished_at_before_read IS NULL THEN
+        RAISE EXCEPTION 'Finishing the game must start the retention window';
+      END IF;
+
+      PERFORM public.purge_finished_game_actions();
+      IF public.save_game_action('${game}', '${member}', '${finishId}', 1, final_action) IS DISTINCT FROM final_result THEN
+        RAISE EXCEPTION 'Cleanup must keep the original reply during the retention window';
+      END IF;
+      PERFORM public.access_game_snapshot('${member}', '${game}');
+      IF (SELECT finished_at FROM public.game_snapshots WHERE game_id = '${game}')
+        IS DISTINCT FROM finished_at_before_read THEN
+        RAISE EXCEPTION 'Viewing the results extended the retention window';
+      END IF;
+    END $$;
+    UPDATE public.game_snapshots SET finished_at = statement_timestamp() - interval '24 hours' WHERE game_id = '${game}';
+    SELECT public.purge_finished_game_actions();
+    SELECT public.purge_finished_game_actions();
+    DO $$
+    DECLARE
+      view jsonb := public.get_game_snapshot('${member}', '${game}');
+    BEGIN
+      IF EXISTS (SELECT 1 FROM public.game_actions WHERE game_id = '${game}')
+        OR view#>>'{snapshot,phase}' IS DISTINCT FROM 'finished'
+        OR view#>>'{snapshot,winnerIds,0}' IS DISTINCT FROM '${member}'
+        OR view->>'stateVersion' IS DISTINCT FROM '2'
+        OR view->'journal' IS DISTINCT FROM '[]'::jsonb THEN
+        RAISE EXCEPTION 'Cleanup must remove only the journal and preserve the finished result';
+      END IF;
+      IF has_function_privilege('authenticated', 'public.purge_finished_game_actions()', 'EXECUTE')
+        OR has_function_privilege('service_role', 'public.purge_finished_game_actions()', 'EXECUTE') THEN
+        RAISE EXCEPTION 'Cleanup must not be callable through an application role';
+      END IF;
+    END $$;
+    ROLLBACK;
+  `)
+  console.log('PASS: competing actions, exact replay, atomic journal/snapshot/signal, order reveals, discovery, RLS, consequence clocks, saved-turn recovery and finished-game journal retention')
 }
