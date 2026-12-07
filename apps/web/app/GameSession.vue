@@ -345,6 +345,7 @@ onUnmounted(() => {
         <GameSessionFeedback :command-error="commandError" :refresh-error="refreshError" :can-retry="canRetry" @retry="retry" @refresh="refresh" />
         <button v-if="canRetryHandoff" type="button" @click="advanceSavedTurn">Повторить передачу хода</button>
       </template>
+      <template #setup-banner><p>{{ setupMessage }}</p></template>
       <template #setup>
         <h3>Стартовая локация</h3>
         <p role="status">{{ setupMessage }}</p>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed, onMounted, onUnmounted, ref} from 'vue'
 import {useNuxtApp} from 'nuxt/app'
+import BoardIcon from './BoardIcon.vue'
 import type {GameListItem} from './types/lobby'
 import {
   isGamePlayersResponse,
@@ -516,11 +517,11 @@ const editChangeSeatCount = async () => {
       <h1>Вы в комнате {{ nameCreatorRoom }}</h1>
     </header>
     <section class="account-room__meta account-lobby__facts" aria-label="Сведения о комнате">
-      <p>Всего мест: {{ joinedGame.seat_count }}</p>
-      <p>Занято: {{ joinedGame.occupiedSeatCount }}</p>
-      <p>Свободно: {{ freeSeatCount }}</p>
-      <p>Количество минут на ход игрока {{ joinedGame.turnDurationMinutes }}</p>
-      <p>Пароль: {{ passwordLabel }}</p>
+      <p><BoardIcon name="seats" />Всего мест: <strong>{{ joinedGame.seat_count }}</strong></p>
+      <p><BoardIcon name="visitor" />Занято: <strong>{{ joinedGame.occupiedSeatCount }}</strong></p>
+      <p><BoardIcon name="gallery" />Свободно: <strong>{{ freeSeatCount }}</strong></p>
+      <p><BoardIcon name="clock" />Количество минут на ход игрока {{ joinedGame.turnDurationMinutes }}</p>
+      <p><BoardIcon name="lock" />Пароль: {{ passwordLabel }}</p>
     </section>
 
     <section class="account-lobby__section" aria-label="Действия участника">

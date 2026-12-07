@@ -10,7 +10,8 @@
     "tickets tickets tickets tickets tickets tickets"
     "gallery gallery gallery gallery office office"
     "gallery gallery gallery gallery queue queue"
-    "reputation reputation reputation orders orders orders"
+    "reputation reputation reputation reputation reputation reputation"
+    "orders orders orders orders orders orders"
     "prices prices prices prices prices prices";
   gap: 12px;
   color: var(--tablet-ink);
@@ -265,7 +266,7 @@
 }
 .tablet-reputation-description p { margin-top: 4px; }
 .tablet-orders { grid-area: orders; }
-.tablet-order-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.tablet-order-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .tablet-order-slot { display: flex; flex-direction: column; min-width: 0; gap: 4px; }
 .tablet-board .tablet-order {
   box-sizing: border-box;
@@ -317,9 +318,12 @@
 }
 .tablet-board .tablet-order-help[aria-expanded="true"] { background: var(--tablet-green); color: #fff; }
 .tablet-order-help:focus-visible { outline: 2px solid var(--tablet-green); outline-offset: 2px; }
-.tablet-order-description { margin-top: 10px; font-size: 13px; }
+.tablet-order-description { margin-top: 6px; font-size: 13px; }
 .tablet-order-description :deep(section) { border-color: #c8ab7d; border-radius: 7px; background: #fff4dc; }
 .tablet-order-description :deep(h4) { color: #50391f; }
+@media (max-width: 760px) {
+  .tablet-order-grid { grid-template-columns: minmax(0, 1fr); }
+}
 .tablet-tickets { grid-area: tickets; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .tablet-section.tablet-tickets h4 { margin: 0; }
 .tablet-balances, .tablet-ticket-group { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }

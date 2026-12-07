@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 120" role="img" aria-label="Картина под покрывалом">
+  <defs>
+    <linearGradient id="cloth" x2="0" y2="1">
+      <stop stop-color="#fff9e9"/>
+      <stop offset="1" stop-color="#d9c7aa"/>
+    </linearGradient>
+  </defs>
+  <rect x="21" y="12" width="118" height="93" rx="4" fill="#8b6643" stroke="#5d4029" stroke-width="5"/>
+  <rect x="29" y="20" width="102" height="77" fill="#b58e61"/>
+  <path d="M22 18 Q43 11 63 17 T104 16 Q124 11 138 19 L143 92 Q139 102 130 97 L119 103 Q109 97 99 104 L87 98 Q75 104 64 98 L51 104 Q38 98 28 103 L17 95Z" fill="url(#cloth)" stroke="#a58d70" stroke-width="2"/>
+  <path d="M39 24 Q34 55 39 91 M74 20 Q70 54 74 94 M114 21 Q120 55 116 93" fill="none" stroke="#c5af90" stroke-width="2" opacity=".8"/>
+  <path d="M27 89 Q42 95 51 90 T75 92 T100 91 T131 90" fill="none" stroke="#fffdf2" stroke-width="2" opacity=".8"/>
+</svg>

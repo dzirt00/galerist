@@ -10,11 +10,11 @@ dialog.game-dialog {
   margin: auto;
   padding: clamp(14px, 3vw, 28px);
   overflow: auto;
-  border: 2px solid var(--dialog-brass);
+  border: 2px solid #b39a79;
   border-radius: 16px;
-  background: radial-gradient(ellipse at 50% 0, #fffdf4, var(--dialog-paper) 65%, #f3e4c9);
+  background: linear-gradient(#f6eddbef, #f6eddbef), url('./gallery-board-painting.png') center / cover no-repeat;
   color: var(--dialog-ink);
-  box-shadow: inset 0 0 0 4px #e9d6b4, 0 16px 56px #211b1473;
+  box-shadow: inset 0 0 0 4px #ebe0cc, 0 16px 56px #211b1473;
   font: 16px/1.45 Arial, sans-serif;
 }
 
@@ -27,9 +27,9 @@ dialog.game-dialog {
   gap: 10px;
   margin: 0 0 12px;
   padding: clamp(8px, 2vw, 14px);
-  border: 1px solid var(--dialog-seam);
+  border: 1px solid #dbbea0;
   border-radius: 8px;
-  background: linear-gradient(150deg, #fff7e4, #ead9b9);
+  background: #fff4df;
   box-shadow: 0 2px 4px #69472924;
 }
 
@@ -44,9 +44,9 @@ dialog.game-dialog {
 dialog.game-dialog button.dialog-button {
   min-height: 42px;
   padding: 7px 12px;
-  border: 1px solid #ac9169;
+  border: 1px solid #ab8d65;
   border-radius: 7px;
-  background: linear-gradient(#fff9e9, #efe1c6);
+  background: #fff4df;
   color: var(--dialog-ink);
   font: 600 14px/1.25 Arial, sans-serif;
   cursor: pointer;

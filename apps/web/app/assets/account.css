@@ -224,6 +224,26 @@ body:has(.account-shell) { margin: 0; }
 .account-room__join { min-width: 0; width: min(190px, 38vw); }
 .account-room__meta { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--account-muted); font-size: .85rem; }
 .account-lobby__facts { justify-content: center; text-align: center; }
+.account-lobby__facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+  gap: 8px;
+}
+.account-lobby__facts p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 9px;
+  border: 1px solid #b39a79;
+  border-radius: 9px;
+  background: #fff4df;
+  color: #382a20;
+  text-align: left;
+  box-shadow: 0 2px 4px #4e39182c;
+}
+.account-lobby__facts .board-icon { width: 25px; height: 25px; flex: none; color: #31574b; }
+.account-lobby__facts strong { font-size: 1.05rem; }
 .account-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .account-roster__row { grid-template-columns: minmax(0, 1fr) auto auto; }
 .account-roster__row span { color: var(--account-muted); }

@@ -37,5 +37,5 @@ export function reputationDetails(id: string) {
   const [name, condition] = reputationLabels[key]
   const {coins, influence} = reputationTokenRewards[key]
   const award = coinLabel(coins) + (influence ? ` + ${influence} ${influenceForms[plural.select(influence) as keyof typeof influenceForms]}` : '')
-  return {id, name, condition, award, hint: `Финальный подсчёт · ${award}. ${condition}.`}
+  return {id, name, condition, award, coins, influence, hint: `Финальный подсчёт · ${award}. ${condition}.`}
 }

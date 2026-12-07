@@ -1,13 +1,17 @@
 <script setup lang="ts">
 import {computed, shallowRef, ref} from 'vue'
-import {confirmTurnDraft, createTurnDraft, updateTurnDraft, type ManagementTiming,
+import {calculateInfluenceAfterGain, calculateIntermediateIncome, confirmTurnDraft, createTurnDraft, getTurnDraftRewardOrders, setupComponentCatalog as catalog, updateTurnDraft, type ManagementTiming,
   type StartingLocationId, type VisitorMovementStep} from '@galerist/game-engine'
 import TurnChoiceFields, {type ChoiceField} from './TurnChoiceFields.vue'
+import BoardIcon from './BoardIcon.vue'
+import OrderRewardDetails from './OrderRewardDetails.vue'
+import VisitorMovementBoard from './VisitorMovementBoard.vue'
 import {turnChoices, turnChoicesAfterVisitorMovement} from './utils/turn-choices'
 import {nextTurnChoice, selectedBagVisitor} from './utils/turn-interaction'
 import {startingLocationLabels} from './utils/lobby-validation'
 import type {OrderRevealView, PlayingProjection} from './utils/game-validation'
 import type {PlayingAction} from './types/playing-action'
+import {artistOpeningBonus, galleryIncomeText, orderLabel, rewardIcons, rewardText, visitors} from './utils/game-labels'
 
 const props = defineProps<{
   projection: PlayingProjection
@@ -16,7 +20,9 @@ const props = defineProps<{
   marketColumns: readonly number[]
   locked: boolean
   boardChoices?: readonly string[]
+  hideActionField?: boolean
   orderReveal?: OrderRevealView
+  playerNames?: ReadonlyMap<string, string>
 }>()
 const emit = defineEmits<{confirm: [command: PlayingAction, version: number]}>()
 type Selection = {values: Record<string, string>, visitorSteps: readonly VisitorMovementStep[]}
@@ -67,7 +73,7 @@ const precedingAction = computed(() => values.value.timing === 'after_location' 
 const movementField = computed<ChoiceField[]>(() => !props.orderReveal && destination.value && action.value &&
   props.board.galleristPosition in props.projection.assistantByLocation &&
   props.projection.assistantByLocation[props.board.galleristPosition as StartingLocationId] === null
-  ? [{id: 'leave-assistant', label: 'Оставить помощника в прежней локации',
+  ? [{id: 'leave-assistant', label: `Оставить помощника в локации «${startingLocationLabels[props.board.galleristPosition as StartingLocationId]}»`,
     ...rules.value.movementAssistantOptions(destination.value.id, action.value.value, values.value)}] : [])
 const revealsLocationOrders = computed(() => !props.orderReveal && action.value?.value === 'receiveOrder' && values.value['order-mode'] === 'REFRESH')
 const revealsRewardOrders = computed(() => Boolean(values.value.timing) && values.value['management-type'] === 'order' &&
@@ -84,10 +90,18 @@ const typeField = computed<ChoiceField>(() => ({id: 'management-type', label: '�
   options: managementRules.value.managementOptions(values.value, precedingAction.value)}))
 const managementFields = computed(() => timing.value ? [typeField.value, ...managementRules.value.managementFields(values.value, precedingAction.value)] : [])
 const visitorOptions = computed(() => managementRules.value.movementVisitors(selection.value.visitorSteps, precedingAction.value))
-const stepDescription = computed(() => selection.value.visitorSteps.map((step, index) => ({
-  key: `${step.visitorId}/${step.destination}`,
-  label: `${index + 1}. ${step.visitorId} → ${{plaza: 'площадь', vestibule: 'ваш вестибюль', gallery: 'ваша галерея'}[step.destination]}`,
-})))
+const initialVisitorOptions = computed(() => managementRules.value.movementVisitors([], precedingAction.value))
+const visitorById = computed(() => new Map([
+  ...initialVisitorOptions.value.map(option => [option.value, option.visitor] as const),
+  ...props.board.gallery.visitors.map(visitor => [visitor.id, visitor] as const),
+]))
+const stepDescription = computed(() => selection.value.visitorSteps.map((step, index) => {
+  const visitor = visitorById.value.get(step.visitorId)
+  return {
+    key: `${step.visitorId}/${step.destination}`,
+    label: `${index + 1}. ${visitor ? visitors[visitor.type] : 'Посетитель'} → ${{plaza: 'площадь', vestibule: 'ваш вестибюль', gallery: 'ваша галерея'}[step.destination]}`,
+  }
+}))
 const primaryFields = computed<ChoiceField[]>(() => [
   ...(!props.orderReveal ? [
     {id: 'location', label: 'Куда пойти галеристом', required: true, options: destinations.value.filter(item => !item.disabled)},
@@ -109,6 +123,51 @@ const field = computed<ChoiceField | undefined>(() => {
   if (showVisitorChoice.value) return {id: 'visitor-step', label: 'Кого переместить', required: true, options: visitorOptions.value.filter(option => option.available)}
   return managementChoice.value
 })
+const orderModeChoice = computed(() => field.value?.id === 'order-mode' && action.value?.value === 'receiveOrder'
+  ? field.value : undefined)
+const canChooseOrder = computed(() => orderModeChoice.value?.options.some(option => option.value === 'ACCEPT_ORDER') ?? false)
+const orderCards = computed(() => {
+  if (!canChooseOrder.value) return []
+  const offeredIds = Object.values(props.projection.orderMarket.visibleOrders).filter((id): id is string => Boolean(id))
+  const selectedFields = rules.value.actionFields('receiveOrder', {...values.value, 'order-mode': 'ACCEPT_ORDER'})
+  const availableIds = new Set(selectedFields.find(item => item.id === 'order-id')?.options.map(item => item.value) ?? [])
+  return offeredIds.filter(id => availableIds.has(id)).map(id => ({id, label: orderLabel(id)}))
+})
+const canRefreshOrders = computed(() => orderModeChoice.value?.options.some(option => option.value === 'REFRESH') ?? false)
+const canDeclineOrder = computed(() => orderModeChoice.value?.options.some(option => option.value === 'DECLINE') ?? false)
+const rewardOrderCards = computed(() => {
+  if (field.value?.id !== 'reward-slot') return []
+  const orders = getTurnDraftRewardOrders(props.board.boardOrders, precedingAction.value)
+  return field.value.options.flatMap(option => {
+    const position = Number(option.value) as 1 | 2 | 3
+    const order = orders[position]
+    if (!order?.orderId) return []
+    const saleSide = precedingAction.value?.artworkSale?.orderId === order.orderId
+      ? precedingAction.value.artworkSale.orderRewardSide : undefined
+    const rewardSide = saleSide ?? props.board.orderRewardSides[position]
+    return [{value: option.value, orderId: order.orderId, position, status: order.orderStatus,
+      rewardSide: rewardSide === 'coins' || rewardSide === 'influence' ? rewardSide : undefined,
+      hasAssistant: Boolean(order.assistant)}]
+  })
+})
+const reputationCellCards = computed(() => {
+  if (field.value?.id !== 'board-cell') return []
+  const availableIds = new Set(field.value.options.map(option => option.value))
+  return catalog.boardReputationCells.filter(cell => availableIds.has(cell.id)).map(cell => ({
+    ...cell, label: `${cell.row} · ${cell.side === 'L' ? 'левая' : 'правая'}`,
+    rewardLabel: rewardText[cell.reward] ?? 'Награда',
+    icon: cell.reward === 'TICKET-DIFF2' ? 'hire-ticket'
+      : cell.reward === 'HIRE-FREE' ? 'assistant-meeple' : rewardIcons[cell.reward] ?? 'star',
+    explanation: artistOpeningBonus(cell.reward)?.explanation ??
+      (cell.reward === 'COINS' ? galleryIncomeText.coins : cell.reward === 'INFLUENCE' ? galleryIncomeText.influence :
+        cell.reward === 'HIRE-FREE' ? 'Бесплатно наймите 1 помощника из начала очереди найма, если в очереди есть помощник и в офисе есть место.' : ''),
+  }))
+})
+
+function chooseOrder(id: string) {
+  if (!isEditing.value || !orderCards.value.some(order => order.id === id)) return
+  replace({...selection.value, values: {...values.value, 'order-mode': 'ACCEPT_ORDER', 'order-id': id}})
+}
 const timingButtons = computed(() => timingOptions.value.map(option => {
   const selected = timing.value?.value === option.value
   const after = option.value === 'after_location'
@@ -163,6 +222,22 @@ const confirmationTitle = computed(() => isRevealing.value ? 'Открыть н�
 const confirmationMessage = computed(() => isRevealing.value
   ? 'Новые карты станут видны всем участникам. Затем выберите карту или откажитесь. Открытые карты сохранятся при отказе.'
   : 'После проверки ход появится в общем журнале.')
+const artistResourcePreview = computed(() => {
+  if (selectedAction.value !== 'openArtist') return
+  const reward = props.projection.artistSetup.slots.find(item => item.artistId === selectedArtist.value)?.bonus?.reward
+  if (reward !== 'COINS' && reward !== 'INFLUENCE') return
+  const player = props.projection.players.find(item => item.id === props.board.playerId)
+  if (!player) return
+  const visitors = props.board.gallery.visitors
+  const income = calculateIntermediateIncome({
+    investors: visitors.filter(visitor => visitor.type === 'B').length,
+    celebrities: visitors.filter(visitor => visitor.type === 'R').length,
+    collectors: visitors.filter(visitor => visitor.type === 'W').length,
+  })
+  const before = reward === 'COINS' ? player.coins : player.influence
+  const after = reward === 'COINS' ? before + income.coins : calculateInfluenceAfterGain(before, income.influence)
+  return {before, gained: after - before, after, label: reward === 'COINS' ? 'Монеты' : 'Влияние', icon: reward === 'COINS' ? 'resource-coins' : 'resource-influence'}
+})
 const sendLabel = computed(() => isRevealing.value ? 'Открыть карты' : 'Отправить ход')
 
 function collectValues(fields: readonly ChoiceField[]) {
@@ -287,7 +362,52 @@ defineExpose({selectedLocation, selectedAction, selectedArtist, artworkPurchaseP
         <button v-for="option in timingButtons" :key="option.value" type="button" class="dialog-button" :aria-pressed="option.selected" :disabled="option.disabled" @click="setTiming(option.value)">{{ option.label }}</button>
       </div>
       <p v-if="awaitingMain">Завершите основное действие, чтобы выбрать управление после него.</p>
-      <TurnChoiceFields v-if="field" :key="field.id" :field="field" :board-choices="boardChoices" @change="changeField">
+      <section v-if="orderModeChoice" class="order-selection" aria-label="Выбор открытого заказа">
+        <h4>Открытые заказы</h4>
+        <div v-if="orderCards.length" class="order-selection__grid">
+          <button v-for="order in orderCards" :key="order.id" type="button" class="order-selection__card" :aria-label="`Выбрать заказ · ${order.label}`" @click="chooseOrder(order.id)">
+            <OrderRewardDetails :order-id="order.id" compact />
+            <span class="order-selection__action">Выбрать заказ</span>
+          </button>
+        </div>
+        <p v-else>Сейчас нет доступных заказов.</p>
+        <div class="order-selection__controls">
+          <button v-if="canRefreshOrders" type="button" class="dialog-button" data-order-action="refresh" @click="changeField('order-mode', 'REFRESH')">Обновить открытые заказы</button>
+          <button v-if="canDeclineOrder" type="button" class="dialog-button" data-order-action="decline" @click="changeField('order-mode', 'DECLINE')">Отказаться</button>
+        </div>
+      </section>
+      <section v-else-if="field?.id === 'reward-slot'" class="tablet-choice-cards" aria-label="Выбор карты заказа">
+        <h4>Карта заказа</h4>
+        <p>Выберите карту на личном планшете, чтобы получить её награду.</p>
+        <div class="tablet-choice-cards__grid">
+          <button
+v-for="order in rewardOrderCards" :key="order.value" type="button" class="tablet-choice-card" :data-value="order.value"
+            :aria-label="`Карта заказа ${order.position}`" @click="changeField('reward-slot', order.value)">
+            <strong>Клетка {{ order.position }}</strong>
+            <OrderRewardDetails :order-id="order.orderId" :status="order.status" :reward-side="order.rewardSide" :has-assistant="order.hasAssistant" />
+            <span class="tablet-choice-card__action">Выбрать карту</span>
+          </button>
+        </div>
+      </section>
+      <section v-else-if="field?.id === 'board-cell'" class="tablet-choice-cards" aria-label="Выбор клетки репутации">
+        <h4>Клетка репутации на планшете</h4>
+        <p>Выберите свободную клетку и получите показанную награду.</p>
+        <div class="tablet-choice-cards__grid">
+          <button
+v-for="cell in reputationCellCards" :key="cell.id" type="button" class="tablet-choice-card tablet-choice-card--reputation" :data-value="cell.id"
+            :aria-label="`Клетка репутации ${cell.label} · ${cell.rewardLabel}`" @click="changeField('board-cell', cell.id)">
+            <strong>Ряд {{ cell.label }}</strong>
+            <span class="tablet-choice-card__reward"><span class="tablet-choice-card__symbol"><BoardIcon :name="cell.icon" /></span><b>{{ cell.rewardLabel }}</b></span>
+            <span class="tablet-choice-card__explanation">{{ cell.explanation }}</span>
+            <span class="tablet-choice-card__action">Выбрать клетку</span>
+          </button>
+        </div>
+      </section>
+      <VisitorMovementBoard
+v-else-if="field?.id === 'visitor-step'" :projection="projection" :board="board"
+        :options="visitorOptions" :initial-options="initialVisitorOptions"
+        :steps="selection.visitorSteps" :player-names="playerNames" @choose="changeField('visitor-step', $event)" />
+      <TurnChoiceFields v-else-if="field && !(hideActionField && field.id === 'action')" :key="field.id" :field="field" :board-choices="boardChoices" @change="changeField">
         <template #option-preview="{value}"><slot name="option-preview" :value="value" /></template>
       </TurnChoiceFields>
       <p v-if="revealsLocationOrders">Управление после выбора карты можно добавить после раскрытия.</p>
@@ -306,6 +426,9 @@ defineExpose({selectedLocation, selectedAction, selectedArtist, artworkPurchaseP
   <dialog ref="dialog" class="game-dialog turn-confirmation" aria-labelledby="turn-confirmation-title">
     <h3 id="turn-confirmation-title" class="game-dialog-heading">{{ confirmationTitle }}</h3>
     <ol class="dialog-review"><li v-for="item in summary" :key="item.id">{{ item.label }}</li></ol>
+    <p v-if="artistResourcePreview" class="artist-resource-confirmation" :aria-label="`${artistResourcePreview.label}: было ${artistResourcePreview.before}, получите ${artistResourcePreview.gained}, станет ${artistResourcePreview.after}`">
+      <BoardIcon :name="artistResourcePreview.icon" /> {{ artistResourcePreview.before }} → <BoardIcon :name="artistResourcePreview.icon" /> {{ artistResourcePreview.after }} <small>(+{{ artistResourcePreview.gained }})</small>
+    </p>
     <p>{{ confirmationMessage }}</p>
     <div class="turn-buttons">
       <button type="button" class="dialog-button" @click="dialog?.close()">Вернуться к черновику</button>
@@ -319,4 +442,25 @@ defineExpose({selectedLocation, selectedAction, selectedArtist, artworkPurchaseP
 .turn-draft-body {max-height:58dvh;overflow:auto;padding:2px 6px 6px 2px}
 .turn-buttons {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
 .turn-buttons button[type="submit"] {grid-column:1/-1}
+.order-selection {display:grid;gap:12px;margin:10px 0}
+.order-selection h4 {margin:0;font:700 1.18rem/1.15 Georgia,serif}
+.order-selection__grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:10px}
+.order-selection__card {display:grid;align-content:space-between;gap:10px;min-width:0;padding:8px;border:2px solid #a9895e;border-radius:12px;background:#f3e5cd;text-align:left;cursor:pointer}
+.order-selection__card:hover {border-color:#31574b;background:#f7e5bf}
+.order-selection__card:focus-visible {outline:3px solid #0a789a;outline-offset:2px}
+.order-selection__action {display:block;padding:8px;border-radius:7px;background:#31574b;color:#fff7e7;text-align:center;font-weight:700}
+.order-selection__controls {display:flex;flex-wrap:wrap;gap:8px;border-top:1px solid #c7b89d;padding-top:12px}
+.tablet-choice-cards {display:grid;gap:10px;margin:10px 0}
+.tablet-choice-cards h4 {margin:0;font:700 1.18rem/1.15 Georgia,serif}
+.tablet-choice-cards p {margin:0}
+.tablet-choice-cards__grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:10px}
+.tablet-choice-card {display:grid;align-content:space-between;gap:9px;min-width:0;padding:10px;border:2px solid #a9895e;border-radius:12px;background:#f3e5cd;color:#382a20;text-align:left;cursor:pointer}
+.tablet-choice-card:hover {border-color:#31574b;background:#f7e5bf}
+.tablet-choice-card:focus-visible {outline:3px solid #0a789a;outline-offset:2px}
+.tablet-choice-card > strong {font:700 1rem/1.2 Georgia,serif}
+.tablet-choice-card__reward {display:flex;align-items:center;gap:9px;font-weight:700}
+.tablet-choice-card__symbol {display:grid;place-items:center;flex:none;width:46px;height:46px;border:1px solid #a9895e;border-radius:9px;background:#fff4df;color:#31574b}
+.tablet-choice-card__symbol .board-icon {width:29px;height:29px}
+.tablet-choice-card__explanation {font-size:13px;line-height:1.35}
+.tablet-choice-card__action {display:block;padding:8px;border-radius:7px;background:#31574b;color:#fff7e7;text-align:center;font-weight:700}
 </style>

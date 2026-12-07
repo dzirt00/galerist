@@ -6,6 +6,7 @@ import BoardVisitor from './BoardVisitor.vue'
 import GoalCards from './GoalCards.vue'
 import OrderRewardDetails from './OrderRewardDetails.vue'
 import ReputationToken from './ReputationToken.vue'
+import ReputationTokenGraphic from './ReputationTokenGraphic.vue'
 import type {ChoiceField} from './TurnChoiceFields.vue'
 import {artistCategoryLabels, artistLabel, artistName, artworkGenreLabels, artworkLabel, galleryIncomeText, genres, locationLabel, orderCardDisplay, rewardIcons, rewardText, ticketColors} from './utils/game-labels'
 import {coinLabel, reputationDetails} from './utils/scoring-labels'
@@ -19,7 +20,6 @@ const props = defineProps<{
   field?: ChoiceField
 }>()
 const emit = defineEmits<{choose: [value: string]}>()
-const expandedOrderSlot = ref<number>()
 const expandedReputationCell = ref<string>()
 const optionByValue = computed(() => new Map(props.field?.options.map(option => [option.value, option])))
 const artworkGenres = new Map(catalog.artworks.map(artwork => [artwork.id, artwork.genre]))
@@ -84,18 +84,18 @@ const orders = computed(() => catalog.boardOrderCells.map(cell => {
   const definition = order.orderId ? orderCardDisplay(order.orderId) : undefined
   const rewardSide = props.board.orderRewardSides[cell.position]
   const reward = rewardSide === 'coins' ? 'Монеты' : rewardSide === 'influence' ? 'Влияние' : definition && rewardText[definition.reward]
+  const genreIcon = definition && {D: 'order-digital', P: 'order-photo', S: 'order-sculpture', A: 'order-painting'}[definition.genre]
   return {
     ...cell, label: definition?.label ?? (order.orderId ? 'Заказ' : 'Свободно'),
     status: order.orderStatus === 'completed' ? 'Выполнен' : order.orderStatus === 'unfulfilled' ? 'Открыт' : '',
     orderId: order.orderId, orderStatus: order.orderStatus,
     rewardSide: rewardSide === 'coins' || rewardSide === 'influence' ? rewardSide : undefined,
-    reward, placementReward: order.orderId === null ? {label: rewardText[cell.reward], color: rewardTicketColors[cell.reward],
+    reward, genreIcon, placementReward: order.orderId === null ? {label: rewardText[cell.reward], color: rewardTicketColors[cell.reward],
       hint: `За размещение · ${rewardText[cell.reward]}`} : undefined,
     assistant: order.assistant, hasAssistant: Boolean(order.assistant),
-    expanded: expandedOrderSlot.value === cell.position, ...target(String(cell.position)),
+    ...target(String(cell.position)),
   }
 }))
-const expandedOrder = computed(() => orders.value.find(order => order.expanded && order.orderId))
 const otherAssistants = computed(() => (props.field?.options ?? []).filter(option =>
   !reputation.value.some(cell => cell.choice?.value === option.value) &&
   !orders.value.some(cell => cell.choice?.value === option.value) &&
@@ -113,9 +113,6 @@ function target(value: string | undefined) {
 
 function choose(value?: string) {
   if (value && optionByValue.value.has(value)) emit('choose', value)
-}
-function toggleOrderDetails(slot: number) {
-  expandedOrderSlot.value = expandedOrderSlot.value === slot ? undefined : slot
 }
 function chooseReputation(cell: typeof reputation.value[number]) {
   if (cell.inspectable) expandedReputationCell.value = cell.expanded ? undefined : cell.id
@@ -218,9 +215,8 @@ function chooseReputation(cell: typeof reputation.value[number]) {
         </component>
       </div>
       <div v-if="expandedReputation" class="tablet-reputation-description">
-        <strong>{{ expandedReputation.name }}</strong>
-        <p>{{ expandedReputation.award }} при финальном подсчёте</p>
-        <p>{{ expandedReputation.condition }}.</p>
+        <ReputationTokenGraphic :id="expandedReputation.id" />
+        <p>{{ expandedReputation.condition }}. {{ expandedReputation.award }} при финальном подсчёте.</p>
       </div>
     </section>
 
@@ -232,7 +228,7 @@ function chooseReputation(cell: typeof reputation.value[number]) {
             :is="order.tag" :type="order.buttonType" :data-playable="order.playable"
             :aria-label="order.choice?.label" :data-status="order.orderStatus" class="tablet-cell tablet-order" @click="choose(order.choice?.value)">
             <span class="tablet-wall-number">{{ order.position }}</span>
-            <span class="tablet-medallion order-medallion"><BoardIcon name="order" /></span>
+            <span class="tablet-medallion order-medallion"><BoardIcon :name="order.genreIcon ?? 'order'" /></span>
             <strong class="tablet-cell-plaque">{{ order.label }}</strong>
             <small v-if="order.status" class="tablet-order-status">{{ order.status }}</small>
             <span
@@ -243,16 +239,11 @@ function chooseReputation(cell: typeof reputation.value[number]) {
             <small v-if="order.reward" class="tablet-order-reward">{{ order.reward }}</small>
             <small v-if="order.assistant" class="tablet-order-assistant"><BoardIcon name="assistant-meeple" class="assigned-assistant" /> Помощник</small>
           </component>
-          <button
-            v-if="order.orderId" type="button" class="tablet-order-help" :aria-expanded="order.expanded"
-            :aria-label="`Награды заказа ${order.position}`" @click="toggleOrderDetails(order.position)">
-            Награды
-          </button>
+          <OrderRewardDetails
+            v-if="order.orderId" class="tablet-order-description" :order-id="order.orderId"
+            :status="order.orderStatus" :reward-side="order.rewardSide" :has-assistant="order.hasAssistant" />
         </div>
       </div>
-      <OrderRewardDetails
-        v-if="expandedOrder?.orderId" class="tablet-order-description" :order-id="expandedOrder.orderId"
-        :status="expandedOrder.orderStatus" :reward-side="expandedOrder.rewardSide" :has-assistant="expandedOrder.hasAssistant" />
     </section>
 
     <section class="tablet-section tablet-prices" aria-label="Стоимость работ">

@@ -135,26 +135,41 @@ useHead({title: 'Правила игры — Галерист'})
 </template>
 
 <style scoped>
+:global(body:has(.rules)) {
+  margin: 0;
+  background: #203b32;
+}
+
 .rules {
   box-sizing: border-box;
-  width: min(100%, 840px);
+  width: min(calc(100% - 32px), 920px);
   margin: 0 auto;
-  padding: clamp(20px, 5vw, 56px);
-  color: #233b33;
-  background: #fff9eb;
+  min-height: 100dvh;
+  padding: clamp(24px, 5vw, 60px);
+  border-inline: 1px solid #9baa99;
+  color: #34443a;
+  background: #f0ecdf;
+  box-shadow: 0 0 80px #14282099;
   font: 1rem/1.65 system-ui, sans-serif;
 }
 
 .rules h1,
 .rules h2,
 .rules h3 { font-family: Georgia, serif; line-height: 1.2; }
-.rules h1 { font-size: clamp(2rem, 6vw, 3.25rem); }
-.rules h2 { font-size: clamp(1.6rem, 4vw, 2rem); }
+.rules h1 { margin-block: 20px 24px; color: #244b43; font-size: clamp(2rem, 6vw, 3.25rem); }
+.rules h2 { color: #244b43; font-size: clamp(1.6rem, 4vw, 2rem); }
 .rules h3 { font-size: 1.25rem; }
 .rules a { color: #205b4f; text-underline-offset: .2em; }
-.rules nav { padding: .5rem 1rem; border-block: 1px solid #aeb9a3; }
+.rules a:focus-visible { outline: 2px solid #81593d; outline-offset: 3px; }
+.rules-back { display: inline-block; padding: 8px 0; font-weight: 700; }
+.rules nav { padding: 1rem 1.25rem; border: 1px solid #9baa99; border-radius: 14px; background: #d7e0d1; }
+.rules nav ul { padding-left: 1.25rem; }
 .rules nav ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr)); gap: .25rem 1rem; }
-.rules section { margin-block: 2rem; scroll-margin-top: 1rem; }
+.rules section { margin-block: 2rem; padding-top: .5rem; border-top: 1px solid #9baa99; scroll-margin-top: 1rem; }
 .rules li + li { margin-top: .25rem; }
-.example { padding: .75rem 1rem; border-left: 3px solid #567568; background: #e8efe2; }
+.example { padding: .75rem 1rem; border-left: 3px solid #315c51; border-radius: 0 8px 8px 0; background: #dfe7d9; }
+
+@media (max-width: 580px) {
+  .rules { width: 100%; padding: 20px; border: 0; }
+}
 </style>
