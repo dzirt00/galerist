@@ -270,41 +270,46 @@ function review() {
 }
 
 const selectedAction = computed(() => action.value?.value)
-defineExpose({selectedLocation, selectedAction, field, modes, selectMode, changeField, visitorTargets, visitorSteps})
+const selectedArtist = computed(() => values.value.artist)
+const artworkPurchasePreviews = computed(() => selectedAction.value === 'artworkPurchase'
+  ? rules.value.artworkPurchasePreviews(values.value) : [])
+defineExpose({selectedLocation, selectedAction, selectedArtist, artworkPurchasePreviews, destinations, field, modes, selectMode, changeField, visitorTargets, visitorSteps})
 </script>
 
 <template>
   <form class="turn-draft" @submit.prevent="review">
     <div class="turn-draft-body">
-      <p v-if="showNoMode">Выберите сверху, с какой части хода начать.</p>
+      <p v-if="showNoMode">Выберите, с какой части хода начать.</p>
       <p v-if="orderReveal">Новые заказы открыты. Выберите одну из новых карт или откажитесь.</p>
       <p v-if="showMovement">Ваш галерист может перейти в другую локацию на поле.</p>
       <p v-if="reputationMessage" role="status">{{ reputationMessage }}</p>
       <div v-if="showManagement" class="turn-buttons" aria-label="Когда выполнить управление">
-        <button v-for="option in timingButtons" :key="option.value" type="button" :aria-pressed="option.selected" :disabled="option.disabled" @click="setTiming(option.value)">{{ option.label }}</button>
+        <button v-for="option in timingButtons" :key="option.value" type="button" class="dialog-button" :aria-pressed="option.selected" :disabled="option.disabled" @click="setTiming(option.value)">{{ option.label }}</button>
       </div>
       <p v-if="awaitingMain">Завершите основное действие, чтобы выбрать управление после него.</p>
-      <TurnChoiceFields v-if="field" :key="field.id" :field="field" :board-choices="boardChoices" @change="changeField" />
+      <TurnChoiceFields v-if="field" :key="field.id" :field="field" :board-choices="boardChoices" @change="changeField">
+        <template #option-preview="{value}"><slot name="option-preview" :value="value" /></template>
+      </TurnChoiceFields>
       <p v-if="revealsLocationOrders">Управление после выбора карты можно добавить после раскрытия.</p>
       <p v-if="invalidVisitorSteps" role="status">Один из шагов теперь недоступен. Отмените шаг или сбросьте черновик.</p>
       <ol v-if="stepDescription.length"><li v-for="step in stepDescription" :key="step.key">{{ step.label }}</li></ol>
-      <button v-if="canFinishMovement" type="button" @click="selectMode('location')">Закончить перемещение посетителей</button>
-      <ul v-if="summary.length" aria-label="Выбрано"><li v-for="item in summary" :key="item.id">{{ item.label }}</li></ul>
-      <button v-if="canRemoveManagement" type="button" @click="removeManagement">Убрать управление</button>
+      <button v-if="canFinishMovement" type="button" class="dialog-button" @click="selectMode('location')">Закончить перемещение посетителей</button>
+      <ul v-if="summary.length" class="dialog-review" aria-label="Выбрано"><li v-for="item in summary" :key="item.id">{{ item.label }}</li></ul>
+      <button v-if="canRemoveManagement" type="button" class="dialog-button" @click="removeManagement">Убрать управление</button>
     </div>
     <div class="turn-buttons">
-      <button type="submit" class="turn-primary" :disabled="!canConfirm">{{ confirmationButton }}</button>
-      <button type="button" :disabled="!canUndo" @click="undo">Отменить шаг</button>
-      <button type="button" :disabled="!canUndo" @click="clear">Сбросить черновик</button>
+      <button type="submit" class="dialog-button dialog-button--primary" :disabled="!canConfirm">{{ confirmationButton }}</button>
+      <button type="button" class="dialog-button" :disabled="!canUndo" @click="undo">Отменить шаг</button>
+      <button type="button" class="dialog-button" :disabled="!canUndo" @click="clear">Сбросить черновик</button>
     </div>
   </form>
-  <dialog ref="dialog" class="turn-confirmation" aria-labelledby="turn-confirmation-title">
-    <h3 id="turn-confirmation-title">{{ confirmationTitle }}</h3>
-    <ol><li v-for="item in summary" :key="item.id">{{ item.label }}</li></ol>
+  <dialog ref="dialog" class="game-dialog turn-confirmation" aria-labelledby="turn-confirmation-title">
+    <h3 id="turn-confirmation-title" class="game-dialog-heading">{{ confirmationTitle }}</h3>
+    <ol class="dialog-review"><li v-for="item in summary" :key="item.id">{{ item.label }}</li></ol>
     <p>{{ confirmationMessage }}</p>
     <div class="turn-buttons">
-      <button type="button" @click="dialog?.close()">Вернуться к черновику</button>
-      <button type="button" class="turn-primary" :disabled="!canConfirm" @click="confirm">{{ sendLabel }}</button>
+      <button type="button" class="dialog-button" @click="dialog?.close()">Вернуться к черновику</button>
+      <button type="button" class="dialog-button dialog-button--primary" :disabled="!canConfirm" @click="confirm">{{ sendLabel }}</button>
     </div>
   </dialog>
 </template>
@@ -313,11 +318,5 @@ defineExpose({selectedLocation, selectedAction, field, modes, selectMode, change
 .turn-draft {display:flex;flex-direction:column;gap:14px;min-height:0}
 .turn-draft-body {max-height:58dvh;overflow:auto;padding:2px 6px 6px 2px}
 .turn-buttons {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
-.turn-buttons button[aria-pressed="true"] {background:#d3e6dc;border-color:#235e56}
-.turn-buttons .turn-primary[type="submit"] {grid-column:1/-1}
-button {border:1px solid #87978b;border-radius:4px;padding:8px;color:#263d34;background:#faf6ea;font:inherit}
-button:disabled {opacity:.65}
-.turn-primary {color:#fff;background:#355748}
-.turn-confirmation {width:min(440px,90vw);border:1px solid #87978b;border-radius:8px;padding:22px;background:#f0ebdc;color:#36443b}
-.turn-confirmation::backdrop {background:#1c362ca0}
+.turn-buttons button[type="submit"] {grid-column:1/-1}
 </style>

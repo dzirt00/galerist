@@ -85,7 +85,7 @@ export function turnChoices(projection: PlayingProjection, owner: Board, playerI
     const purchaseType = byContract ? 'contract' : 'regular'
     const initialFame = catalog.artists.find(item => item.id === artistId)?.initialFame ?? fame
     const cost = calculateArtworkPurchaseCost(purchaseType, initialFame, fame)
-    return affordable(cost) ? [{...artist, purchaseType, cost}] : []
+    return affordable(cost) ? [{...artist, fame, purchaseType, cost}] : []
   })
   const promotionToken = (artistId: string) => {
     const artist = openArtists.find(item => item.artistId === artistId)
@@ -304,16 +304,48 @@ export function turnChoices(projection: PlayingProjection, owner: Board, playerI
       value: String(target), label: `${target} · +${coinLabel(calculateCoinsFromInfluenceSpend(budget, target))}`,
     })), !options.canPayWithCoins)
   }
+  const fameAfterSpend = (baseFame: number, budget: number, target: number) =>
+    Math.min(19, baseFame + calculateAdditionalFameFromInfluenceSpend(budget, target))
+
   function famePayment(budget: number, currentFame: number, baseFameGain: number, id = 'target-influence') {
     const baseFame = Math.min(19, currentFame + baseFameGain)
     const options = getTurnDraftFameOptions(budget, baseFame).map(target => {
-      const fame = Math.min(19, baseFame + calculateAdditionalFameFromInfluenceSpend(budget, target))
+      const fame = fameAfterSpend(baseFame, budget, target)
       return {value: String(target), label: `${target} · известность ${currentFame} → ${fame} (+${fame - currentFame})`}
     })
     return {
       ...field(id, 'Остаток влияния после повышения известности', options, false),
       description: `Без дополнительной траты влияния · ${currentFame} → ${baseFame}`,
     }
+  }
+
+  function purchaseDetails(artist: typeof purchasableArtists[number], values: Values) {
+    const offer = artworkMarket.openArtworksByGenre[artist.genre]
+    const definition = catalog.artworks.find(item => item.id === offer?.artwork.id)
+    const paymentField = payment(artist.cost)
+    const selectedPayment = paymentField.options.find(option => option.value === values['target-influence'])
+    const fameBudget = selectedPayment ? Number(selectedPayment.value) : influence
+    const baseGain = definition ? calculateArtworkPurchaseFameGain(definition.fameGain, collectorCount) : 0
+    const baseFame = Math.min(19, artist.fame + baseGain)
+    const fameField = baseGain ? famePayment(fameBudget, artist.fame, baseGain, 'fame-influence') : undefined
+    const fameChoice = fameField?.options.find(option => option.value === values['fame-influence'])
+    return {offer, definition, paymentField, fameField, fame: fameChoice
+      ? fameAfterSpend(baseFame, fameBudget, Number(fameChoice.value)) : baseFame}
+  }
+
+  function artworkPurchasePreviews(values: Values) {
+    return purchasableArtists.flatMap(artist => {
+      const current = values.artist === artist.artistId ? values : {}
+      const {offer, definition, fame} = purchaseDetails(artist, current)
+      if (!offer || !definition) return []
+      const ticketFields = purchaseTickets(definition.ticketReward, current)
+      const unresolved = ticketFields.some(item => !item.options.some(option => option.value === current[item.id]))
+      const command = locationAction('artworkPurchase', {...current, artist: artist.artistId})
+      const tickets = !unresolved && command ? locationTicketPreview(command).gained : undefined
+      return [{artistId: artist.artistId, id: offer.artwork.id, genre: artist.genre, cost: artist.cost,
+        purchaseType: artist.purchaseType, ticketReward: definition.ticketReward, tickets, visitors: offer.visitors,
+        previousFame: artist.fame, fame}]
+    })
   }
   const movementLabels = {other_vestibule: 'чужой вестибюль → площадь', plaza: 'площадь → вестибюль', own_vestibule: 'вестибюль → галерея'}
   function orderTicket(action?: OrderRewardAction) {
@@ -380,21 +412,17 @@ export function turnChoices(projection: PlayingProjection, owner: Board, playerI
           ...rewardFields(artistSetup.slots.find(item => item.artistId === artistId)?.bonus?.reward, values, '', artistId)]
       case 'artworkPurchase': {
         const buyerTarget = purchasableArtists.find(item => item.artistId === artistId)
-        const artwork = buyerTarget && artworkMarket.openArtworksByGenre[buyerTarget.genre]?.artwork
-        const definition = catalog.artworks.find(item => item.id === artwork?.id)
-        const paymentField = buyerTarget && payment(buyerTarget.cost)
-        const selectedPayment = paymentField?.options.find(option => option.value === values['target-influence'])
-        const baseFameGain = definition && calculateArtworkPurchaseFameGain(definition.fameGain, collectorCount)
+        const details = buyerTarget && purchaseDetails(buyerTarget, values)
         return [field('artist', 'У кого купить работу', purchasableArtists.map(item => {
           const work = artworkMarket.openArtworksByGenre[item.genre]!
           const method = item.purchaseType === 'contract' ? 'По контракту' : 'Обычная покупка'
           return {value: item.artistId, label: `${method} · ${artistLabel(item.artistId)} · ${artworkLabel(work.artwork.id)} · ${coinLabel(item.cost)}`}
-        })), ...(buyerTarget ? [
+        })), ...(buyerTarget && details ? [
           field('purchase-type', 'Способ покупки', [{value: buyerTarget.purchaseType, label: buyerTarget.purchaseType === 'contract' ? 'По контракту' : 'Обычная'}]),
-          paymentField!,
-          ...(baseFameGain && buyerTarget.fame !== null ? [famePayment(
-            selectedPayment ? Number(selectedPayment.value) : influence, buyerTarget.fame, baseFameGain, 'fame-influence')] : []),
-          ...purchaseTickets(definition?.ticketReward, values),
+          {...details.paymentField, skipLabel: 'Оплатить монетами',
+            description: `Цена покупки · ${coinLabel(buyerTarget.cost)}. Работа пополнит вашу галерею.`},
+          ...(details.fameField ? [details.fameField] : []),
+          ...purchaseTickets(details.definition?.ticketReward, values),
         ] : [])]
       }
       case 'advertisingArtist': {
@@ -610,7 +638,7 @@ export function turnChoices(projection: PlayingProjection, owner: Board, playerI
     })
   }
 
-  return {assistants, actionFields, availableLocationActions, locationAction, managementAction, managementFields,
+  return {assistants, actionFields, artworkPurchasePreviews, availableLocationActions, locationAction, managementAction, managementFields,
     managementOptions, movementAssistantOptions, movementVisitors, orderFields, orderActions, reputationUnavailableReason,
     startingReputationFields, startingReputationRequest, playersAfterOrderIncome}
 }

@@ -4,7 +4,14 @@ import {artistNames, artworkNames} from './component-names'
 import {reputationDetails} from './scoring-labels'
 
 export const genres = {D: 'Цифровое искусство', A: 'Живопись', S: 'Скульптура', P: 'Фотография'}
+export const artistCategoryLabels = {blue: 'Синий', red: 'Красный'}
 export const visitors = {W: 'Коллекционер', B: 'Инвестор', R: 'Знаменитость'}
+export const visitorIcons = {W: 'collector', B: 'investor', R: 'celebrity'}
+export const artworkTicketRewardLabels: Readonly<Record<string, string>> = {
+  ANY: 'Билет любого цвета', DIFF2: 'Два билета разных цветов', B: 'Коричневый билет', R: 'Розовый билет', W: 'Белый билет',
+  'B+R+W': 'По одному билету каждого цвета', 'R+(B/W)': 'Розовый билет и ещё один на выбор: коричневый или белый',
+  'B+(R/W)': 'Коричневый билет и ещё один на выбор: розовый или белый', '—': 'Билетов нет',
+}
 export const ticketColors = {W: 'Белый', B: 'Коричневый', R: 'Розовый'}
 export const rewardIcons: Record<string, string> = {
   COINS: 'money', INFLUENCE: 'influence', 'FAME-C': 'star', 'HIRE-FREE': 'staff', 'ORDER-ACTION': 'order',

@@ -1,0 +1,77 @@
+dialog.game-dialog {
+  --dialog-ink: #34271c;
+  --dialog-brass: #a5804d;
+  --dialog-seam: #d9c39e;
+  --dialog-paper: #fff7e7;
+  --dialog-primary: #155b4f;
+  box-sizing: border-box;
+  width: min(var(--dialog-width, 540px), calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  padding: clamp(14px, 3vw, 28px);
+  overflow: auto;
+  border: 2px solid var(--dialog-brass);
+  border-radius: 16px;
+  background: radial-gradient(ellipse at 50% 0, #fffdf4, var(--dialog-paper) 65%, #f3e4c9);
+  color: var(--dialog-ink);
+  box-shadow: inset 0 0 0 4px #e9d6b4, 0 16px 56px #211b1473;
+  font: 16px/1.45 Arial, sans-serif;
+}
+
+.game-dialog::backdrop { background: #1d1b14b8; }
+
+.game-dialog .game-dialog-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 12px;
+  padding: clamp(8px, 2vw, 14px);
+  border: 1px solid var(--dialog-seam);
+  border-radius: 8px;
+  background: linear-gradient(150deg, #fff7e4, #ead9b9);
+  box-shadow: 0 2px 4px #69472924;
+}
+
+.game-dialog .game-dialog-heading,
+.game-dialog .game-dialog-heading > :is(h2, h3) {
+  font: 700 clamp(21px, 3vw, 29px)/1.1 Georgia, serif;
+  overflow-wrap: anywhere;
+}
+
+.game-dialog .game-dialog-heading > :is(h2, h3) { margin: 0; }
+
+dialog.game-dialog button.dialog-button {
+  min-height: 42px;
+  padding: 7px 12px;
+  border: 1px solid #ac9169;
+  border-radius: 7px;
+  background: linear-gradient(#fff9e9, #efe1c6);
+  color: var(--dialog-ink);
+  font: 600 14px/1.25 Arial, sans-serif;
+  cursor: pointer;
+}
+
+dialog.game-dialog button.dialog-button:is(.dialog-button--primary, [aria-pressed="true"]) {
+  border-color: #174b41;
+  background: linear-gradient(#247669, var(--dialog-primary));
+  color: #fffaed;
+}
+
+dialog.game-dialog button.dialog-button:disabled { opacity: .58; cursor: default; }
+dialog.game-dialog button.dialog-button:not(:disabled):hover { filter: brightness(1.06); }
+dialog.game-dialog button.dialog-button:focus-visible { outline: 2px solid var(--dialog-primary); outline-offset: 2px; }
+.game-dialog-heading > button { flex: none; }
+
+.game-dialog .dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.game-dialog .dialog-review {
+  padding: 10px 16px 10px 34px;
+  border: 1px solid var(--dialog-seam);
+  border-radius: 8px;
+  background: #f7ecd6;
+}
+.game-dialog .dialog-review li + li { margin-top: 5px; }
+
+@media (forced-colors: active) {
+  dialog.game-dialog button.dialog-button:focus-visible { outline-color: Highlight; }
+}

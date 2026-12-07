@@ -7,8 +7,8 @@ import GoalCards from './GoalCards.vue'
 import OrderRewardDetails from './OrderRewardDetails.vue'
 import ReputationToken from './ReputationToken.vue'
 import type {ChoiceField} from './TurnChoiceFields.vue'
-import {artistLabel, artistName, artworkGenreLabels, artworkLabel, galleryIncomeText, genres, locationLabel, orderCardDisplay, rewardIcons, rewardText, ticketColors} from './utils/game-labels'
-import {coinLabel} from './utils/scoring-labels'
+import {artistCategoryLabels, artistLabel, artistName, artworkGenreLabels, artworkLabel, galleryIncomeText, genres, locationLabel, orderCardDisplay, rewardIcons, rewardText, ticketColors} from './utils/game-labels'
+import {coinLabel, reputationDetails} from './utils/scoring-labels'
 import type {PlayingProjection} from './utils/game-validation'
 import type {GameView} from './utils/lobby-validation'
 
@@ -20,6 +20,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{choose: [value: string]}>()
 const expandedOrderSlot = ref<number>()
+const expandedReputationCell = ref<string>()
 const optionByValue = computed(() => new Map(props.field?.options.map(option => [option.value, option])))
 const artworkGenres = new Map(catalog.artworks.map(artwork => [artwork.id, artwork.genre]))
 const rewardTicketColors: Readonly<Record<string, string>> = {'TICKET-B': 'B', 'TICKET-R': 'R', 'TICKET-ANY': 'any'}
@@ -27,15 +28,17 @@ const hireRewardDetails: Readonly<Record<string, string>> = {COINS: galleryIncom
 const partitions = computed(() => Array.from({length: 4}, (_, index) => {
   const artwork = props.board.gallery.artworkSlots[index]
   const genre = artwork && artworkGenres.get(artwork.artworkId)
+  const category = artwork && catalog.artists.find(artist => artist.id === artwork.artistId)?.category
   const pendingToken = Object.entries(props.board.reputationTokenArtworkIds ?? {}).find(([, artworkId]) => artworkId === artwork?.artworkId)?.[0]
   return {number: index + 1, artwork, genre, genreLabel: genre && artworkGenreLabels[genre],
     title: artwork && artworkLabel(artwork.artworkId), artist: artwork && artistName(artwork.artistId),
+    category, categoryLabel: category && artistCategoryLabels[category],
     price: artwork && coinLabel(artwork.saleValue),
     token: pendingToken ?? (index === 2 ? props.board.thirdPartitionReputationTokenId : null)}
 }))
 const displayedPrices = computed(() => props.board.gallery.artworkSlots.filter(work => work !== null)
   .toSorted((left, right) => right.saleValue - left.saleValue)
-  .map(work => ({...work, title: artworkLabel(work.artworkId)})))
+  .map(work => ({...work, title: artworkLabel(work.artworkId), price: coinLabel(work.saleValue)})))
 const soldArtworks = computed(() => props.board.soldArtworkIds.map(id => {
   const genre = artworkGenres.get(id)
   return {id, title: artworkLabel(id), genreLabel: genre && genres[genre]}
@@ -52,18 +55,30 @@ const queue = computed(() => {
     const assistant = ids[index - first]
     const reward = cell.reward
     const rewardLabel = reward ? hireRewardDetails[reward] ?? rewardText[reward] : 'Без награды'
-    return {...cell, assistant, occupied: Boolean(assistant), costLabel: `Цена найма: ${cell.cost}`,
-      rewardIcon: reward && rewardIcons[reward], ticketColor: reward ? rewardTicketColors[reward] : undefined,
+    const ticketColor = reward ? rewardTicketColors[reward] : undefined
+    return {...cell, occupied: Boolean(assistant), assistantLabel: assistant ? 'Помощник в очереди' : 'Свободное место в очереди',
+      costLabel: `Цена найма · ${coinLabel(cell.cost)}`,
+      rewardIcon: ticketColor ? 'hire-ticket' : reward && rewardIcons[reward], ticketColor,
       rewardHint: `Награда за наём · ${rewardLabel}`}
   })
 })
 const reputation = computed(() => catalog.boardReputationCells.map(cell => {
-  const token = props.board.boardReputationTokens[cell.id]
+  const tokenId = props.board.boardReputationTokens[cell.id]
+  const hasToken = typeof tokenId === 'string'
+  const token = hasToken ? reputationDetails(tokenId) : undefined
+  const selection = target(cell.id)
+  const inspectable = Boolean(token) && !selection.playable
+  const ticketPair = !hasToken && cell.reward === 'TICKET-DIFF2'
+  const icon = hasToken ? 'star' : ticketPair ? 'hire-ticket' : cell.reward === 'HIRE-FREE' ? 'assistant-meeple' : rewardIcons[cell.reward]
   return {
-    ...cell, token: typeof token === 'string' ? token : undefined, icon: rewardIcons[cell.reward], reward: rewardText[cell.reward],
-    ...target(cell.id),
+    ...cell, ...selection, token, inspectable, icon, ticketPair,
+    tag: inspectable ? 'button' : selection.tag,
+    buttonType: inspectable ? 'button' : selection.buttonType,
+    expanded: inspectable ? expandedReputationCell.value === cell.id : undefined,
+    rewardLabel: hasToken ? token?.name ?? 'Жетон репутации' : rewardText[cell.reward],
   }
 }))
+const expandedReputation = computed(() => reputation.value.find(cell => cell.expanded)?.token)
 const orders = computed(() => catalog.boardOrderCells.map(cell => {
   const order = props.board.boardOrders[cell.position]
   const definition = order.orderId ? orderCardDisplay(order.orderId) : undefined
@@ -74,7 +89,7 @@ const orders = computed(() => catalog.boardOrderCells.map(cell => {
     status: order.orderStatus === 'completed' ? 'Выполнен' : order.orderStatus === 'unfulfilled' ? 'Открыт' : '',
     orderId: order.orderId, orderStatus: order.orderStatus,
     rewardSide: rewardSide === 'coins' || rewardSide === 'influence' ? rewardSide : undefined,
-    reward, placementReward: order.orderId === null ? {icon: rewardIcons[cell.reward], color: rewardTicketColors[cell.reward],
+    reward, placementReward: order.orderId === null ? {label: rewardText[cell.reward], color: rewardTicketColors[cell.reward],
       hint: `За размещение · ${rewardText[cell.reward]}`} : undefined,
     assistant: order.assistant, hasAssistant: Boolean(order.assistant),
     expanded: expandedOrderSlot.value === cell.position, ...target(String(cell.position)),
@@ -102,23 +117,33 @@ function choose(value?: string) {
 function toggleOrderDetails(slot: number) {
   expandedOrderSlot.value = expandedOrderSlot.value === slot ? undefined : slot
 }
+function chooseReputation(cell: typeof reputation.value[number]) {
+  if (cell.inspectable) expandedReputationCell.value = cell.expanded ? undefined : cell.id
+  else choose(cell.choice?.value)
+}
 </script>
 
 <template>
   <div class="tablet-board">
-    <section class="tablet-section tablet-queue" aria-label="Очередь найма">
-      <h4>Очередь найма</h4>
-      <ol>
-        <li v-for="cell in queue" :key="cell.id" :data-occupied="cell.occupied" :title="cell.rewardHint">
-          <BoardIcon name="staff" :title="cell.assistant" />
-          <span class="tablet-cost" :title="cell.costLabel">{{ cell.cost }}</span>
-          <span
-            v-if="cell.rewardIcon" class="tablet-reward-icon" :data-color="cell.ticketColor"
-            :title="cell.rewardHint" role="img" :aria-label="cell.rewardHint">
-            <BoardIcon :name="cell.rewardIcon" />
-          </span>
-        </li>
-      </ol>
+    <section v-if="resources" class="tablet-section tablet-tickets" aria-label="Ресурсы">
+      <h4>Ресурсы</h4>
+      <div class="tablet-balances">
+        <div class="tablet-balance">
+          <BoardIcon name="resource-coins" class="tablet-resource-icon" />
+          <small>Монеты</small>
+          <b title="Монеты">{{ resources.coins }}</b>
+        </div>
+        <div class="tablet-balance">
+          <BoardIcon name="resource-influence" class="tablet-resource-icon" />
+          <small>Влияние</small>
+          <b title="Влияние">{{ resources.influence }}</b>
+        </div>
+      </div>
+      <div class="tablet-ticket-group" role="group" aria-label="Билеты">
+        <div v-for="ticket in tickets" :key="ticket.color" class="tablet-ticket" :data-color="ticket.color" :title="ticket.label">
+          <BoardIcon name="hire-ticket" /><span>{{ ticket.label }}</span><b>{{ ticket.count }}</b>
+        </div>
+      </div>
     </section>
 
     <section class="tablet-section tablet-gallery" aria-label="Галерея">
@@ -128,10 +153,13 @@ function toggleOrderDetails(slot: number) {
           <span class="tablet-wall-number">{{ partition.number }}</span>
           <template v-if="partition.artwork">
             <slot name="artwork" :artwork-id="partition.artwork.artworkId" :genre="partition.genre" />
-            <strong>{{ partition.title }}</strong>
-            <small v-if="partition.genreLabel">{{ partition.genreLabel }}</small>
-            <small class="tablet-artwork-price">Цена продажи · {{ partition.price }}</small>
-            <small>{{ partition.artist }}</small>
+            <div class="tablet-artwork-plaque">
+              <strong>{{ partition.title }}</strong>
+              <small v-if="partition.genreLabel">{{ partition.genreLabel }}</small>
+              <small>{{ partition.artist }}</small>
+              <small v-if="partition.categoryLabel" class="artwork-tile-category" :data-category="partition.category">{{ partition.categoryLabel }}</small>
+              <small class="tablet-artwork-price">Цена продажи · {{ partition.price }}</small>
+            </div>
           </template>
           <div v-else class="tablet-empty-frame" aria-label="Свободная перегородка"><BoardIcon name="painting" /></div>
           <ReputationToken v-if="partition.token" :id="partition.token" />
@@ -145,12 +173,12 @@ function toggleOrderDetails(slot: number) {
 
     <section class="tablet-section tablet-office" aria-label="Офис">
       <h4>Офис</h4>
-      <div class="tablet-office-grid">
+      <div class="assistant-slots">
         <component
           :is="cell.tag" v-for="cell in office" :key="cell.id" :type="cell.buttonType" :data-playable="cell.playable"
           :title="cell.assistant ?? 'Свободное место'" :aria-label="cell.choice?.label"
-          class="tablet-cell tablet-office-seat" :data-occupied="cell.occupied" @click="choose(cell.choice?.value)">
-          <BoardIcon name="staff" />
+          class="tablet-cell assistant-slot" :data-occupied="cell.occupied" @click="choose(cell.choice?.value)">
+          <span class="assistant-meeple"><BoardIcon name="assistant-meeple" /></span>
         </component>
       </div>
       <p>Помощников: {{ officeIds.length }} / 4</p>
@@ -158,20 +186,21 @@ function toggleOrderDetails(slot: number) {
       <p v-if="contract">Контракт · {{ contract }}</p>
     </section>
 
-    <section class="tablet-section tablet-prices" aria-label="Стоимость работ">
-      <h4>Стоимость работ</h4>
-      <ul v-if="displayedPrices.length">
-        <li v-for="work in displayedPrices" :key="work.artworkId"><b class="tablet-cost">{{ work.saleValue }}</b><span>{{ work.title }}</span></li>
-      </ul>
-      <p v-else>Нет работ</p>
-      <h4>Проданные работы · {{ soldArtworks.length }}</h4>
-      <ul v-if="soldArtworks.length" aria-label="Проданные работы">
-        <li v-for="work in soldArtworks" :key="work.id" class="tablet-sold-work">
-          <strong>{{ work.title }}</strong>
-          <span v-if="work.genreLabel">{{ work.genreLabel }}</span>
+    <section class="tablet-section tablet-queue" aria-label="Очередь найма">
+      <h4>Очередь найма</h4>
+      <ol class="assistant-slots">
+        <li v-for="cell in queue" :key="cell.id" class="assistant-slot" :data-occupied="cell.occupied" :title="cell.rewardHint">
+          <span class="assistant-meeple" :title="cell.assistantLabel" role="img" :aria-label="cell.assistantLabel"><BoardIcon name="assistant-meeple" /></span>
+          <span class="hire-details">
+            <span class="tablet-coin" :title="cell.costLabel" role="img" :aria-label="cell.costLabel">{{ cell.cost }}</span>
+            <span
+              v-if="cell.rewardIcon" class="tablet-reward-icon hire-reward" :data-color="cell.ticketColor" :data-reward="cell.reward"
+              :title="cell.rewardHint" role="img" :aria-label="cell.rewardHint">
+              <BoardIcon :name="cell.rewardIcon" />
+            </span>
+          </span>
         </li>
-      </ul>
-      <p v-else>Продаж пока нет</p>
+      </ol>
     </section>
 
     <section class="tablet-section tablet-reputation" aria-label="Репутация">
@@ -179,10 +208,19 @@ function toggleOrderDetails(slot: number) {
       <div class="tablet-reputation-grid">
         <component
           :is="cell.tag" v-for="cell in reputation" :key="cell.id" :type="cell.buttonType" :data-playable="cell.playable"
-          :title="cell.reward" :aria-label="cell.choice?.label" class="tablet-cell reputation-cell" @click="choose(cell.choice?.value)">
-          <ReputationToken v-if="cell.token" :id="cell.token" />
-          <template v-else><BoardIcon :name="cell.icon" /><small>{{ cell.reward }}</small></template>
+          :title="cell.rewardLabel" :aria-label="cell.choice?.label" :aria-expanded="cell.expanded"
+          class="tablet-cell reputation-cell" @click="chooseReputation(cell)">
+          <span class="tablet-medallion reputation-medallion" :data-reward="cell.reward">
+            <BoardIcon :name="cell.icon" />
+            <BoardIcon v-if="cell.ticketPair" :name="cell.icon" />
+          </span>
+          <small class="tablet-cell-plaque">{{ cell.rewardLabel }}</small>
         </component>
+      </div>
+      <div v-if="expandedReputation" class="tablet-reputation-description">
+        <strong>{{ expandedReputation.name }}</strong>
+        <p>{{ expandedReputation.award }} при финальном подсчёте</p>
+        <p>{{ expandedReputation.condition }}.</p>
       </div>
     </section>
 
@@ -192,18 +230,18 @@ function toggleOrderDetails(slot: number) {
         <div v-for="order in orders" :key="order.id" class="tablet-order-slot">
           <component
             :is="order.tag" :type="order.buttonType" :data-playable="order.playable"
-            :aria-label="order.choice?.label" class="tablet-cell tablet-order" @click="choose(order.choice?.value)">
+            :aria-label="order.choice?.label" :data-status="order.orderStatus" class="tablet-cell tablet-order" @click="choose(order.choice?.value)">
             <span class="tablet-wall-number">{{ order.position }}</span>
-            <BoardIcon name="order" />
-            <strong>{{ order.label }}</strong>
-            <small v-if="order.status">{{ order.status }}</small>
+            <span class="tablet-medallion order-medallion"><BoardIcon name="order" /></span>
+            <strong class="tablet-cell-plaque">{{ order.label }}</strong>
+            <small v-if="order.status" class="tablet-order-status">{{ order.status }}</small>
             <span
-              v-if="order.placementReward" class="tablet-reward-icon tablet-order-placement" :data-color="order.placementReward.color"
+              v-if="order.placementReward" class="tablet-order-placement" :data-color="order.placementReward.color"
               :title="order.placementReward.hint" role="img" :aria-label="order.placementReward.hint">
-              <BoardIcon :name="order.placementReward.icon" />
+              <BoardIcon name="hire-ticket" /><small>{{ order.placementReward.label }}</small>
             </span>
-            <small v-if="order.reward">{{ order.reward }}</small>
-            <small v-if="order.assistant"><BoardIcon name="staff" /> Помощник</small>
+            <small v-if="order.reward" class="tablet-order-reward">{{ order.reward }}</small>
+            <small v-if="order.assistant" class="tablet-order-assistant"><BoardIcon name="assistant-meeple" class="assigned-assistant" /> Помощник</small>
           </component>
           <button
             v-if="order.orderId" type="button" class="tablet-order-help" :aria-expanded="order.expanded"
@@ -217,14 +255,26 @@ function toggleOrderDetails(slot: number) {
         :status="expandedOrder.orderStatus" :reward-side="expandedOrder.rewardSide" :has-assistant="expandedOrder.hasAssistant" />
     </section>
 
-    <section v-if="resources" class="tablet-section tablet-tickets" aria-label="Ресурсы">
-      <h4>Билеты</h4>
-      <div v-for="ticket in tickets" :key="ticket.color" class="tablet-ticket" :data-color="ticket.color" :title="ticket.label">
-        <BoardIcon name="ticket" /><b>{{ ticket.count }}</b>
+    <section class="tablet-section tablet-prices" aria-label="Стоимость работ">
+      <div>
+        <h4>Стоимость работ</h4>
+        <ul v-if="displayedPrices.length">
+          <li v-for="work in displayedPrices" :key="work.artworkId">
+            <span class="tablet-coin" :title="work.price" role="img" :aria-label="work.price">{{ work.saleValue }}</span>
+            <span>{{ work.title }}</span>
+          </li>
+        </ul>
+        <p v-else>Нет работ</p>
       </div>
-      <div class="tablet-balances">
-        <span title="Монеты"><BoardIcon name="money" />{{ resources.coins }}</span>
-        <span title="Влияние"><BoardIcon name="influence" />{{ resources.influence }}</span>
+      <div>
+        <h4>Проданные работы · {{ soldArtworks.length }}</h4>
+        <ul v-if="soldArtworks.length" aria-label="Проданные работы">
+          <li v-for="work in soldArtworks" :key="work.id" class="tablet-sold-work">
+            <strong>{{ work.title }}</strong>
+            <span v-if="work.genreLabel">{{ work.genreLabel }}</span>
+          </li>
+        </ul>
+        <p v-else>Продаж пока нет</p>
       </div>
     </section>
 
@@ -232,7 +282,7 @@ function toggleOrderDetails(slot: number) {
       <h4>Помощники на поле</h4>
       <div class="tablet-extra-options">
         <button v-for="option in otherAssistants" :key="option.value" type="button" class="tablet-cell" data-playable="true" @click="choose(option.value)">
-          <BoardIcon name="staff" /> {{ option.label }}
+          <BoardIcon name="assistant-meeple" class="assigned-assistant" /> {{ option.label }}
         </button>
       </div>
     </section>

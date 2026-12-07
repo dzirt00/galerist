@@ -75,7 +75,7 @@ function advance() {
           </select>
         </div>
       </template>
-      <button type="submit" :disabled="!canAdvance">{{ choiceLabel }}</button>
+      <button type="submit" class="dialog-button dialog-button--primary" :disabled="!canAdvance">{{ choiceLabel }}</button>
     </form>
   </section>
 </template>

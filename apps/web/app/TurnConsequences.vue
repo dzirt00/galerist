@@ -146,7 +146,10 @@ function decline() {
 }
 
 const selectedAction = computed(() => values.value['ejection-location-action'])
-defineExpose({selectedLocation, selectedAction, field, modes, selectMode, changeField, visitorTargets, visitorSteps})
+const selectedArtist = computed(() => values.value.artist)
+const artworkPurchasePreviews = computed(() => selectedAction.value === 'artworkPurchase'
+  ? rules.value.artworkPurchasePreviews(values.value) : [])
+defineExpose({selectedLocation, selectedAction, selectedArtist, artworkPurchasePreviews, field, modes, selectMode, changeField, visitorTargets, visitorSteps})
 </script>
 
 <template>
@@ -156,14 +159,16 @@ defineExpose({selectedLocation, selectedAction, field, modes, selectMode, change
       <p v-if="isRevealed">Новые заказы открыты. Выберите карту или откажитесь.</p>
       <p v-if="willRemoveToken">На планшете уже есть жетон репутации. Стартовый жетон будет удалён.</p>
       <p v-if="needsMethod">Выберите сверху способ разрешить выдворение.</p>
-      <TurnChoiceFields v-if="field" :key="field.id" :field="field" :board-choices="boardChoices" @change="changeField" />
+      <TurnChoiceFields v-if="field" :key="field.id" :field="field" :board-choices="boardChoices" @change="changeField">
+        <template #option-preview="{value}"><slot name="option-preview" :value="value" /></template>
+      </TurnChoiceFields>
       <p v-if="bagVisitor">{{ bagVisitor }}</p>
       <ol v-if="stepRows.length"><li v-for="step in stepRows" :key="step.id">{{ step.label }}</li></ol>
     </div>
     <div class="consequence-buttons">
-      <button type="submit" :disabled="!canConfirm">{{ confirmLabel }}</button>
-      <button v-if="canUndo" type="button" @click="undo">Отменить шаг</button>
-      <button v-if="showDecline" type="button" :disabled="!canDecline" @click="decline">Пропустить действие выдворения</button>
+      <button type="submit" class="dialog-button dialog-button--primary" :disabled="!canConfirm">{{ confirmLabel }}</button>
+      <button v-if="canUndo" type="button" class="dialog-button" @click="undo">Отменить шаг</button>
+      <button v-if="showDecline" type="button" class="dialog-button" :disabled="!canDecline" @click="decline">Пропустить действие выдворения</button>
     </div>
   </form>
 </template>
@@ -173,8 +178,4 @@ defineExpose({selectedLocation, selectedAction, field, modes, selectMode, change
 .consequence-body {flex:1;overflow:auto;padding:2px}
 .consequence-body h3 {margin:0 0 8px;font:24px/1.1 Georgia,serif}
 .consequence-buttons {display:grid;gap:7px}
-.consequence-buttons button {padding:8px;border:1px solid #87978b;border-radius:4px;color:#263d34;background:#faf6ea;font:inherit;cursor:pointer}
-.consequence-buttons button[type="submit"] {color:#fff;background:#355748}
-.consequence-buttons button:disabled {opacity:.65;cursor:default}
-.consequence-buttons button:focus-visible {outline:2px solid #0a789a;outline-offset:2px}
 </style>
