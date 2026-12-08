@@ -90,6 +90,39 @@ function commandFor(s: Scenario): ConfirmedTurnCommand {
   }), { type: 'set_location_action', locationAction: s.action }))
 }
 const kinds = ['order', 'open', 'purchase', 'bid', 'reputation']
+it('allows a regular or contract purchase from the same turn with an active contract', () => {
+  const purchase = scenario('purchase')
+  const opening = scenario('open')
+  const { state } = opening.run(opening.state)
+  const playerId = 'player-1'
+  const contract = state.playerBoards.find(board => board.playerId === playerId)!.contract!
+  const contractArtist = state.artistMarket.slots.find(artist => artist.artistId === contract.artistId)!
+  const contractWork = state.artworkMarket.openArtworksByGenre[contractArtist.genre]!.artwork
+  const contractRequest = { playerId, artistId: contract.artistId, purchaseType: 'contract' as const,
+    requestedTicketColors: colors(contractWork.ticketReward) }
+  const before = structuredClone(state)
+
+  const regular = applyTurn(state, commandFor(purchase))
+  expect(regular.events).toContainEqual(expect.objectContaining({
+    type: 'ArtworkExhibited', artistId: purchase.action.artworkPurchase!.artistId,
+  }))
+  expect(regular.state.playerBoards.find(board => board.playerId === playerId)!.contract).toEqual(contract)
+  expect(projectGameForViewer(regular.state, playerId).playerBoards.find(board => board.playerId === playerId)!.contract)
+    .toMatchObject({ artistId: contract.artistId })
+  expectRestoredFixture(regular.state)
+
+  const underContract = applyTurn(state, commandFor({ ...purchase,
+    action: { category: 'location_action', artworkPurchase: contractRequest },
+  }))
+  expect(underContract.events).toContainEqual(expect.objectContaining({
+    type: 'ArtworkExhibited', artistId: contract.artistId,
+  }))
+  expect(underContract.state.playerBoards.find(board => board.playerId === playerId)!.contract).toBeNull()
+  expect(() => applyArtworkPurchaseToGameState(state, { ...contractRequest, purchaseType: 'regular' }))
+    .toThrow('Artist must be purchased through the active contract')
+  expect(state).toEqual(before)
+})
+
 it('offers a visible artwork visitor for management after purchase and commits the two effects in order', () => {
   const s = scenario('purchase')
   const artist = s.state.artistMarket.slots.find(item => item.artistId === s.action.artworkPurchase?.artistId)!

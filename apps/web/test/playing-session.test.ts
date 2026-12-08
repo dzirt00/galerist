@@ -706,6 +706,43 @@ it('после раскрытия заказов выбирает оставле
   ]})})
 })
 
+it.each([
+  {genre: 'D', purchaseType: 'contract'},
+  {genre: 'P', purchaseType: 'regular'},
+])('предлагает оба вида покупки при действующем контракте и позволяет выбрать $purchaseType', async ({genre, purchaseType}) => {
+  const initial = response()
+  const otherArtistId = 'ART-P-BLUE-1'
+  const projected = {...initial, projection: {
+    ...initial.projection,
+    playerBoards: initial.projection.playerBoards.map(board => board.playerId === owner ? {...board, contract: {artistId}} : board),
+    artistMarket: {slots: [
+      {...artist, isOpen: true, fame: 1},
+      {...artist, artistId: otherArtistId, genre: 'P', isOpen: true, fame: 2},
+    ]},
+    artistSetup: {slots: [
+      {artistId, availableSignatureTokenIds: [], bonus: null},
+      {artistId: otherArtistId, availableSignatureTokenIds: ['signature-2'], bonus: null},
+    ]},
+    artworkMarket: {openArtworksByGenre: {...initial.projection.artworkMarket.openArtworksByGenre,
+      D: {artwork: {id: 'WORK-D-05'}, visitors: []},
+      P: {artwork: {id: 'WORK-P-01'}, visitors: []},
+    }},
+  }}
+  transport.invoke.mockResolvedValue({data: projected, error: null})
+  const view = mount(GameSession, {props: {profileId: owner, initialGame: readGameView(projected, gameId, owner)!}})
+  await flushPromises()
+  const button = (label: string) => view.findAll('button').find(item => item.text() === label)!
+  await button('Основное действие').trigger('click')
+  await view.get('button[aria-label="Сообщество художников"][data-playable="true"]').trigger('click')
+  await view.get('button[aria-label="Купить работу"][data-playable="true"]').trigger('click')
+  await button('Пропустить шаг').trigger('click')
+  const works = view.findAll('button.artwork-card[data-playable="true"]')
+  expect(works.map(work => work.get('[data-genre]').attributes('data-genre')).sort()).toEqual(['D', 'P'])
+  await works.find(work => work.find(`[data-genre="${genre}"]`).exists())!.trigger('click')
+  expect(view.get('[data-choice="purchase-type"]').findAll('button').map(option => option.attributes('data-value')))
+    .toEqual([purchaseType])
+})
+
 it('разрешает выбрать посетителя с покупаемой работы только после действия локации', async () => {
   const initial = response()
   const projected = {...initial, availableMarketColumns: [], projection: {

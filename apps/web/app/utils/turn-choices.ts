@@ -80,7 +80,7 @@ export function turnChoices(projection: PlayingProjection, owner: Board, playerI
     const setup = artistSetup.slots.find(item => item.artistId === artistId)
     const byContract = owner.contract?.artistId === artistId
     if (fame === null || !setup || !artworkMarket.openArtworksByGenre[artist.genre] ||
-      (owner.contract ? !byContract : fame === 19 || !setup.availableSignatureTokenIds.length) ||
+      (!byContract && (fame === 19 || !setup.availableSignatureTokenIds.length)) ||
       getArtworkPurchasePlacementError(owner.gallery.artworkSlots, artistId, byContract && fame === 19)) return []
     const purchaseType = byContract ? 'contract' : 'regular'
     const initialFame = catalog.artists.find(item => item.id === artistId)?.initialFame ?? fame

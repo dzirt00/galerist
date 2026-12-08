@@ -96,8 +96,8 @@ export function validateArtworkPurchaseAvailability(
   const artistSetupSlot = state.artistSetup.slots[getIndexArtist]!
 
   if (purchaseType === 'regular') {
-    if (getBoardPlayer.contract !== null) {
-      throw new Error('Regular purchase is unavailable while contract is active')
+    if (getBoardPlayer.contract?.artistId === artistId) {
+      throw new Error('Artist must be purchased through the active contract')
     }
 
     if (artistSetupSlot.availableSignatureTokenIds.length === 0) {
