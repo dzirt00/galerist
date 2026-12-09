@@ -385,10 +385,10 @@ export function turnChoices(projection: PlayingProjection, owner: Board, playerI
         const paymentField = buyerTarget && payment(buyerTarget.cost)
         const selectedPayment = paymentField?.options.find(option => option.value === values['target-influence'])
         const baseFameGain = definition && calculateArtworkPurchaseFameGain(definition.fameGain, collectorCount)
-        return [field('artist', 'Художник', idOptions(purchasableArtists.map(item => item.artistId), id => {
-          const item = purchasableArtists.find(artist => artist.artistId === id)!
-          const work = artworkMarket.openArtworksByGenre[item.genre]
-          return work ? `${artistLabel(id)} · ${artworkLabel(work.artwork.id)}` : artistLabel(id)
+        return [field('artist', 'У кого купить работу', purchasableArtists.map(item => {
+          const work = artworkMarket.openArtworksByGenre[item.genre]!
+          const method = item.purchaseType === 'contract' ? 'По контракту' : 'Обычная покупка'
+          return {value: item.artistId, label: `${method} · ${artistLabel(item.artistId)} · ${artworkLabel(work.artwork.id)} · ${coinLabel(item.cost)}`}
         })), ...(buyerTarget ? [
           field('purchase-type', 'Способ покупки', [{value: buyerTarget.purchaseType, label: buyerTarget.purchaseType === 'contract' ? 'По контракту' : 'Обычная'}]),
           paymentField!,

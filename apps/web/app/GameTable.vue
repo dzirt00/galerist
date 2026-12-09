@@ -324,10 +324,14 @@ const boardTargets = computed(() => {
   }
   return targets
 })
-const boardChoices = computed(() => [...new Set([...boardTargets.value.values()].map(option => option.value))])
+const choosingArtworkArtist = computed(() =>
+  activeField.value?.id === 'artist' && interaction.value?.selectedAction === 'artworkPurchase')
+const boardChoices = computed(() => choosingArtworkArtist.value
+  ? []
+  : [...new Set([...boardTargets.value.values()].map(option => option.value))])
 const artworkPurchaseChoices = computed(() => {
   const choices = new Map<string, {value: string, label: string}[]>()
-  if (activeField.value?.id !== 'artist' || interaction.value?.selectedAction !== 'artworkPurchase') return choices
+  if (!choosingArtworkArtist.value) return choices
   for (const row of artistRows.value) {
     if (!row.artwork) continue
     const options = row.artists?.flatMap(artist => {
