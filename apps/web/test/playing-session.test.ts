@@ -2,6 +2,7 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {enableAutoUnmount, flushPromises, mount} from '@vue/test-utils'
 import GameSession from '../app/GameSession.vue'
 import {readGameView} from '../app/utils/lobby-validation'
+import {artistLabel} from '../app/utils/game-labels'
 
 const transport = vi.hoisted(() => ({invoke: vi.fn(), broadcast: (_message: {payload: {stateVersion: number}}) => {}}))
 vi.mock('nuxt/app', () => ({useNuxtApp: () => ({$supabase: {
@@ -707,17 +708,19 @@ it('после раскрытия заказов выбирает оставле
 })
 
 it.each([
-  {genre: 'D', purchaseType: 'contract'},
-  {genre: 'P', purchaseType: 'regular'},
-])('предлагает оба вида покупки при действующем контракте и позволяет выбрать $purchaseType', async ({genre, purchaseType}) => {
+  {genre: 'D', purchaseType: 'contract', sharedWork: false},
+  {genre: 'P', purchaseType: 'regular', sharedWork: false},
+  {genre: 'D', purchaseType: 'contract', sharedWork: true},
+  {genre: 'D', purchaseType: 'regular', sharedWork: true},
+])('предлагает покупку $purchaseType при действующем контракте (общая работа: $sharedWork)', async ({genre, purchaseType, sharedWork}) => {
   const initial = response()
-  const otherArtistId = 'ART-P-BLUE-1'
+  const otherArtistId = sharedWork ? 'ART-D-BLUE-4' : 'ART-P-BLUE-1'
   const projected = {...initial, projection: {
     ...initial.projection,
     playerBoards: initial.projection.playerBoards.map(board => board.playerId === owner ? {...board, contract: {artistId}} : board),
     artistMarket: {slots: [
       {...artist, isOpen: true, fame: 1},
-      {...artist, artistId: otherArtistId, genre: 'P', isOpen: true, fame: 2},
+      {...artist, artistId: otherArtistId, genre: sharedWork ? 'D' : 'P', isOpen: true, fame: 4},
     ]},
     artistSetup: {slots: [
       {artistId, availableSignatureTokenIds: [], bonus: null},
@@ -737,8 +740,14 @@ it.each([
   await view.get('button[aria-label="Купить работу"][data-playable="true"]').trigger('click')
   await button('Пропустить шаг').trigger('click')
   const works = view.findAll('button.artwork-card[data-playable="true"]')
-  expect(works.map(work => work.get('[data-genre]').attributes('data-genre')).sort()).toEqual(['D', 'P'])
+  expect(works.map(work => work.get('[data-genre]').attributes('data-genre')).sort()).toEqual(sharedWork ? ['D'] : ['D', 'P'])
   await works.find(work => work.find(`[data-genre="${genre}"]`).exists())!.trigger('click')
+  if (sharedWork) {
+    const artists = view.get('.card-details').findAll('button').filter(choice => choice.text() !== 'Вернуться к ходу')
+    expect(artists.map(choice => choice.text())).toEqual([artistLabel(artistId), artistLabel(otherArtistId)])
+    const chosenArtist = purchaseType === 'contract' ? artistId : otherArtistId
+    await artists.find(choice => choice.text() === artistLabel(chosenArtist))!.trigger('click')
+  }
   expect(view.get('[data-choice="purchase-type"]').findAll('button').map(option => option.attributes('data-value')))
     .toEqual([purchaseType])
 })

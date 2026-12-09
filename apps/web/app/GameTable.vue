@@ -316,15 +316,6 @@ const boardTargets = computed(() => {
       ((field.id === 'artist' || field.id.endsWith('fame-artist')) && projection.value?.artistMarket.slots.some(item => item.artistId === value)) ||
       (field.id.includes('visitor') && visitorIds.has(value))) targets.set(value, option)
   }
-  if (field.id === 'artist' && interaction.value?.selectedAction === 'artworkPurchase') {
-    for (const row of artistRows.value) {
-      const options = row.artists?.flatMap(artist => {
-        const option = targets.get(artist.artistId)
-        return option ? [option] : []
-      })
-      if (row.artwork && options?.length === 1) targets.set(row.artwork.artwork.id, options[0]!)
-    }
-  }
   if (field.id === 'sale') {
     for (const work of ownGallery.value?.artworks ?? []) {
       const options = field.options.filter(option => option.value.endsWith('/' + work.artworkId))
@@ -334,6 +325,19 @@ const boardTargets = computed(() => {
   return targets
 })
 const boardChoices = computed(() => [...new Set([...boardTargets.value.values()].map(option => option.value))])
+const artworkPurchaseChoices = computed(() => {
+  const choices = new Map<string, {value: string, label: string}[]>()
+  if (activeField.value?.id !== 'artist' || interaction.value?.selectedAction !== 'artworkPurchase') return choices
+  for (const row of artistRows.value) {
+    if (!row.artwork) continue
+    const options = row.artists?.flatMap(artist => {
+      const option = boardTargets.value.get(artist.artistId)
+      return option ? [{value: option.value, label: artist.title}] : []
+    })
+    if (options?.length) choices.set(row.artwork.artwork.id, options)
+  }
+  return choices
+})
 const bankTickets = computed(() => (['W', 'B', 'R'] as const).map(color => ({
   color, label: ticketColors[color], count: projection.value?.ticketOffice.ticketsByColor[color],
   choice: ticketChoice.value ? boardTargets.value.get(color)?.label : undefined,
@@ -388,6 +392,7 @@ const cardDetails = computed(() => {
   return cards
 })
 const inspectedCard = computed(() => panel.value === 'card' ? cardDetails.value.get(selectedCardId.value) : undefined)
+const inspectedArtworkChoices = computed(() => artworkPurchaseChoices.value.get(selectedCardId.value) ?? [])
 const confirmedJournal = computed(() => [...props.journal].reverse().map(entry => ({
   version: entry.stateVersion,
   events: entry.events.map((event, index) => ({key: `${entry.stateVersion}/${index}`, label: journalLabel(event)})),
@@ -445,6 +450,15 @@ function chooseMode(value: string) {
 function inspectCard(id: string) {
   if (boardTargets.value.has(id)) {
     chooseOnBoard(id)
+    return
+  }
+  showCardDetails(id)
+}
+
+function inspectArtwork(id: string) {
+  const options = artworkPurchaseChoices.value.get(id)
+  if (options?.length === 1) {
+    chooseOnBoard(options[0]!.value)
     return
   }
   showCardDetails(id)
@@ -708,7 +722,7 @@ v-for="action in item.actions" :key="action.value" type="button" :disabled="!act
                 </div>
                 <button
                   v-if="row.artwork" type="button" class="artwork-card" :title="row.artworkTitle"
-                  :data-playable="boardTargets.has(row.artwork.artwork.id)" @click="inspectCard(row.artwork.artwork.id)">
+                  :data-playable="artworkPurchaseChoices.has(row.artwork.artwork.id)" @click="inspectArtwork(row.artwork.artwork.id)">
                   <ArtworkImage :artwork-id="row.artwork.artwork.id" class="art art-cover" :data-genre="row.id">
                     <span class="visitor-row">
                       <span v-for="visitor in row.artwork.visitors" :key="visitor.id" class="visitor" :data-color="visitor.type" :title="visitors[visitor.type]"><BoardIcon name="visitor" /></span>
@@ -771,6 +785,9 @@ v-for="action in item.actions" :key="action.value" type="button" :disabled="!act
           <ArtworkImage v-if="inspectedCard.genre" :artwork-id="selectedCardId" class="art detail-art" :data-genre="inspectedCard.genre" aria-hidden="true" />
           <OrderRewardDetails v-if="inspectedCard.orderId" :order-id="inspectedCard.orderId" />
           <ul v-else><li v-for="line in inspectedCard.lines" :key="line">{{ line }}</li></ul>
+          <button
+            v-for="choice in inspectedArtworkChoices" :key="choice.value" type="button" :disabled="locked"
+            @click="chooseOnBoard(choice.value)">{{ choice.label }}</button>
           <button type="button" @click="panel = 'turn'">{{ returnToPanelLabel }}</button>
         </section>
         <div v-show="!showJournal && !inspectedCard" class="turn-panel-body">
