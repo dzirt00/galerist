@@ -447,6 +447,50 @@ it('запрашивает выбор аукциона только у нужн�
   expect(results.find('form').exists()).toBe(false)
 })
 
+it('показывает фактические начисления по всем этапам и итог каждого игрока', () => {
+  const data = response(member)
+  const journal = [
+    {stateVersion: 10, events: [
+      {type: 'CoinsReceived', playerId: owner, coinsReceived: 6},
+      {type: 'FinalScoringStarted'},
+    ]},
+    {stateVersion: 11, events: [
+      {type: 'MarketLeadershipScored', playerId: owner, column: 1, coinsAwarded: 6},
+      {type: 'MarketLeadershipScored', playerId: owner, column: 3, coinsAwarded: 10},
+    ]},
+    {stateVersion: 12, events: [{type: 'ReputationTokensScored', playerId: member, coinsAwarded: 4}]},
+    {stateVersion: 13, events: [{type: 'ExhibitionScored', playerId: owner, coinsAwarded: 8}]},
+    {stateVersion: 14, events: [
+      {type: 'ExceptionalArtworkAwarded', playerId: member, artworkId: 'WORK-P-01', goalType: 'dealer'},
+      {type: 'CoinsReceived', playerId: member, coinsReceived: 7},
+      {type: 'AuctionResolved', playerIds: [member]},
+    ]},
+    {stateVersion: 15, events: [{type: 'CuratorCardScored', playerId: owner, coinsAwarded: 5}]},
+    {stateVersion: 16, events: [{type: 'DealerCardScored', playerId: member, coinsAwarded: 3}]},
+    {stateVersion: 17, events: [{type: 'InfluenceScored', playerId: owner, coinsAwarded: 2}]},
+    {stateVersion: 18, events: [{type: 'FinalScoringCompleted', winnerIds: [owner]}]},
+  ]
+  const finish = {...data, stateVersion: 18, journal,
+    projection: {...data.projection, phase: 'finished', activePlayerId: null, winnerIds: [owner],
+      players: data.projection.players.map(player => ({...player, coins: player.id === owner ? 37 : 20})),
+    },
+  }
+  const results = mount(GameSession, {props: {profileId: member, initialGame: readGameView(finish, gameId, member)!}})
+  const table = results.get('table[aria-label="Начисления по этапам"]')
+  expect(table.get('thead').text()).toContain('АннаПобедитель')
+  expect(table.findAll('tbody tr, tfoot tr').map(row => row.findAll('th, td').map(cell => cell.text()))).toEqual([
+    ['До финального подсчёта', '6 монет', '6 монет'],
+    ['Лидерство на международном рынке', '16 монет', '0 монет'],
+    ['Жетоны репутации', '0 монет', '4 монеты'],
+    ['Выставленные работы', '8 монет', '0 монет'],
+    ['Аукцион', '0 монет', '7 монет'],
+    ['Цели куратора', '5 монет', '0 монет'],
+    ['Цели дилера', '0 монет', '3 монеты'],
+    ['Итоговое влияние', '2 монеты', '0 монет'],
+    ['Всего', '37 монет', '20 монет'],
+  ])
+})
+
 it.each([
   ['ending_current_round', 'Завершение раунда'],
   ['final_round', 'Финальный раунд'],

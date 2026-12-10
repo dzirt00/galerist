@@ -72,7 +72,7 @@ const scoringGame = computed(() => props.game.phase === 'final_scoring' || props
 const panelHeading = computed(() => isSetup.value || scoringGame.value || consequence.value ? '' : canDraft.value ? 'Черновик хода' : 'Состояние хода')
 const turnTitle = computed(() => scoringGame.value ? phaseLabel.value : isSetup.value ? 'Подготовка партии'
   : consequence.value === 'reputation' ? 'Стартовая репутация' : consequence.value === 'ejection' ? 'Выдворение' : panelHeading.value)
-const turnButtonLabel = computed(() => canDraft.value ? 'Открыть ход' : turnTitle.value)
+const turnButtonLabel = computed(() => scoringGame.value?.phase === 'finished' ? 'Итоги партии' : canDraft.value ? 'Открыть ход' : turnTitle.value)
 const turnNeedsAction = computed(() => !props.locked && (canDraft.value || consequence.value === 'ejection'))
 const endConditions = computed(() => {
   const conditions = props.game.phase === 'setup' ? null : props.game.endConditions
@@ -614,7 +614,7 @@ function chooseLocation(id: StartingLocationId) {
             <span v-if="game.turnClock && clockPlayer" class="turn-clock"><BoardIcon name="clock" /><GameTurnClock :deadline-at="game.turnClock.deadlineAt" :player-name="clockPlayer.name" /></span>
             <div class="game-status-actions">
               <button type="button" aria-haspopup="dialog" aria-controls="player-tablet" :aria-expanded="ownTabletOpen" @click="openTablet()">Мой планшет</button>
-              <button type="button" aria-haspopup="dialog" aria-controls="game-action" :data-playable="turnNeedsAction" @click="openPanel('turn')">{{ turnButtonLabel }}</button>
+              <button type="button" aria-haspopup="dialog" aria-controls="game-action" :class="{'scoring-launch': scoringGame}" :data-playable="turnNeedsAction" @click="openPanel('turn')">{{ turnButtonLabel }}</button>
             </div>
           </div>
         </div>
@@ -1117,6 +1117,7 @@ function chooseLocation(id: StartingLocationId) {
             v-else-if="scoringGame"
             :key="game.stateVersion"
             :game="scoringGame"
+            :journal="journal"
             :profile-id="profileId"
             :locked="locked"
             @confirm="confirmConsequence"

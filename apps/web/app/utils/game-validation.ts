@@ -93,6 +93,12 @@ export const isWinnerIds = isArrayOf(isUUID)
 export const isEndConditions = isObject({ticketOfficeEmptyReached: isBoolean, visitorBagEmptyReached: isBoolean, twoSuperstarsReached: isBoolean})
 export const isGameEvents = isArrayOf(isObject({type: isId}))
 export const isGameJournal = isArrayOf(isObject({stateVersion: isCount, events: isGameEvents}))
+export const isFinalScoringAward = isObject({
+  type: isOneOf(['MarketLeadershipScored', 'ReputationTokensScored', 'ExhibitionScored', 'CuratorCardScored', 'DealerCardScored', 'InfluenceScored']),
+  playerId: isUUID, coinsAwarded: isCount,
+})
+export const isAuctionArtworkAward = isObject({type: isOneOf(['ExceptionalArtworkAwarded']), playerId: isUUID})
+export const isCoinsReceived = isObject({type: isOneOf(['CoinsReceived']), playerId: isUUID, coinsReceived: isCount})
 const isRevealInfo = isObject({allowsManagement: isBoolean})
 const isRevealSlots = isArrayOf(isObject({slot: isOneOf([1, 2, 3]), occupied: isBoolean}))
 export type OrderRevealView = {

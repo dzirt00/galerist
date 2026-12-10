@@ -938,6 +938,15 @@
   color: #382a20;
   font-weight: 700;
 }
+.game-status-actions > .scoring-launch {
+  border-color: #e7c582;
+  background: linear-gradient(#f9e6b6, #edc979);
+  color: #382a20;
+  box-shadow: inset 0 0 0 1px #fff4d7, 0 2px 3px #211b1440;
+  cursor: pointer;
+}
+.game-status-actions > .scoring-launch:hover { background: #fff0c8; }
+.game-status-actions > .scoring-launch:focus-visible { outline: 2px solid #fff4d7; outline-offset: 3px; }
 .game-turn-header .round-badge,
 .game-turn-header .resource,
 .resources,
