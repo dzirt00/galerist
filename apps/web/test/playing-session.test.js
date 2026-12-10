@@ -1,3 +1,4 @@
+import { artworkLabel } from '../app/utils/game-labels';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import GameSession from '../app/GameSession.vue';
@@ -97,7 +98,7 @@ it('показывает публичные данные чужого планш
     await token.trigger('click');
     expect(reputation.find('.tablet-reputation-description').exists()).toBe(false);
     await tablet.get('.tablet-close').trigger('click');
-    await view.get('.tablet-toggle').trigger('click');
+    await view.get('.game-status button[aria-controls="player-tablet"]').trigger('click');
     expect(tablet.get('h3').text()).toContain('Анна');
     expect(tablet.attributes('data-seat')).toBe('1');
     expect(tablet.get('.tablet-tickets [title="Монеты"]').text()).toBe('6');
@@ -130,7 +131,7 @@ it('показывает влияние каждого игрока и все ф
     data.projection.players.push({ ...data.projection.players[0], id: third, name: 'Вера', influence: 35 });
     data.projection.playerBoards.push({ ...data.projection.playerBoards[0], playerId: third });
     const view = mount(GameSession, { props: { profileId: owner, initialGame: readGameView(data, gameId, owner) } });
-    expect(view.get('[aria-label="Влияние игроков"]').findAll('li').map(item => item.text().slice(1)))
+    expect(view.get('[aria-label="Влияние игроков"]').findAll('li').map(item => item.text()))
         .toEqual(['Анна · 10', 'Борис · 10', 'Вера · 35']);
     const divisions = view.get('.influence-track').findAll('li');
     expect(divisions[10].findAll('.influence-marker').map(marker => marker.attributes('aria-label')))
@@ -147,7 +148,7 @@ it.each([2, 3])('показывает требования и влияние к�
     const initialGame = readGameView(data, gameId, owner);
     expect(initialGame).not.toBeNull();
     const wrapper = mount(GameSession, { props: { profileId: owner, initialGame: initialGame } });
-    const headers = wrapper.get('.market-surface').findAll('th[scope="col"]');
+    const headers = wrapper.get('.market-surface > table').findAll('th[scope="col"]');
     expect(headers.map(header => header.get('.market-column-influence').text())).toEqual(playerCount === 2 ? ['+3', '+1'] : ['+3', '+2', '+1']);
     expect(headers[0].get('[title="Любой посетитель"] svg').exists()).toBe(true);
     if (playerCount === 3) {
@@ -356,15 +357,13 @@ it('показывает стартовую репутацию её владел
     expect(guest.get('#player-tablet').attributes('open')).toBeUndefined();
     expect(host.get('[aria-label="Таймер хода"]').text()).toContain('Анна');
     viewer = owner;
-    const toggle = host.get('.player-summary button[aria-haspopup="dialog"]');
-    expect(toggle.attributes('data-playable')).toBe('true');
-    const cellLabel = host.get('[data-tablet-choice="BOARD-REP-R2-L"]').text();
+    expect(host.find('.player-summary').exists()).toBe(false)
     expect(tablet.attributes('open')).toBeDefined();
     expect(tablet.get('.tablet-step').text()).toContain('Выберите клетку для стартового жетона репутации');
     expect(tablet.get('.tablet-reputation').findAll('button[data-playable="true"]').length).toBeGreaterThan(0);
     expect(tablet.get('.reputation-token').text()).toContain('За каждые полные 3 очка влияния');
     expect(tablet.get('.reputation-token').text()).toContain('1 монета');
-    await tablet.findAll('button[data-playable="true"]').find(button => button.attributes('aria-label') === cellLabel).trigger('click');
+    await tablet.get('.reputation-cell[data-value="BOARD-REP-R2-L"]').trigger('click');
     await flushPromises();
     expect(tablet.attributes('open')).toBeUndefined();
     await host.get('form[aria-label="Стартовая репутация"]').trigger('submit');
@@ -541,7 +540,7 @@ it('показывает формулу выбранной стороны вып
     transport.invoke.mockResolvedValue({ data, error: null });
     const view = mount(GameSession, { props: { profileId: owner, initialGame: readGameView(data, gameId, owner) } });
     await flushPromises();
-    await view.get('.tablet-toggle').trigger('click');
+    await view.get('.game-status button[aria-controls="player-tablet"]').trigger('click');
     expect(view.get('.tablet-order').text()).toContain('Картина · Инвестор или знаменитость');
     expect(view.get('.tablet-order').text()).not.toContain('За размещение');
     const details = view.get('.tablet-order-description');
@@ -571,7 +570,7 @@ it('показывает жанры заказов и проданных раб�
     const view = mount(GameSession, { props: { profileId: owner, initialGame: readGameView(data, gameId, owner) } });
     await flushPromises();
     const genres = ['Картина', 'Скульптура'];
-    expect(view.findAll('.order-card').map(card => card.text())).toEqual(genres);
+    expect(view.findAll('.order-card .order-genre').map(genre => genre.text())).toEqual(genres);
     expect(view.findAll('.gallery-room .artwork-tile-genre').map(label => label.text()))
         .toEqual([...genres, 'Фотография', 'Цифровая работа']);
     const plaque = view.get('.gallery-room .artwork-tile-caption');
@@ -584,8 +583,7 @@ it('показывает жанры заказов и проданных раб�
         .toEqual(['WORK-A-01.jpg', 'WORK-S-01.jpg', 'WORK-P-02.jpg', 'WORK-D-02.jpg']);
     const prices = ['5 монет', '8 монет', '6 монет', '7 монет'];
     expect(view.findAll('.gallery-room .artwork-tile-price').map(label => label.text())).toEqual(prices);
-    expect(view.findAll('.mini-works .artwork-tile-price').map(label => label.text())).toEqual(prices);
-    await view.get('.tablet-toggle').trigger('click');
+    await view.get('.game-status button[aria-controls="player-tablet"]').trigger('click');
     expect(view.get('.tablet-gallery').text()).toContain('«Красная линия»Картина');
     expect(view.get('.tablet-gallery .tablet-art').attributes('style')).toContain('WORK-A-01.jpg');
     const tabletPlaque = view.get('.tablet-artwork-plaque');
@@ -625,7 +623,7 @@ it('требует выбрать тип посетителя из мешочк�
     expect(rewardOrder.text()).toContain('Переместите из мешочка в свою галерею');
     expect(rewardOrder.get('.order-rewards__genre use').attributes('href')).toContain('#order-photo');
     await rewardOrder.trigger('click');
-    await view.get('[data-tablet-choice="assistant-1"]').trigger('click');
+    await view.get('[data-choice="reward-assistant"] button[data-value="assistant-1"]').trigger('click');
     const choice = view.get('[data-choice="management-reward-visitor-type"]');
     expect(choice.get('legend').text()).toBe('Выберите посетителя из мешочка');
     expect(choice.findAll('button').map(option => option.text())).toEqual(['Знаменитость', 'Коллекционер']);
@@ -673,7 +671,8 @@ it('показывает новые карты только после подт�
     await button('Открыть карты').trigger('click');
     await flushPromises();
     const revealedCard = wrapper.get('button[aria-label="Фотография · Новый заказ"]');
-    expect(revealedCard.text()).toBe('Фотография');
+    expect(revealedCard.get('.order-genre').text()).toBe('Фотография');
+    expect(revealedCard.get('.order-reward').text()).toBe('Новый заказ');
     expect(revealedCard.findAll('svg')).toHaveLength(2);
     expect(revealedCard.attributes('title')).toBe('Фотография · Новый заказ');
     const ordersBar = wrapper.get('[aria-label="Открытые заказы, касса и мешочек"]');
@@ -692,9 +691,9 @@ it('показывает новые карты только после подт�
         } });
     await flushPromises();
     await restored.get('button[aria-label="Выбрать заказ · Фотография · Новый заказ"]').trigger('click');
-    expect(restored.findAll('[data-tablet-choice]').map(button => button.text()))
+    expect(restored.findAll('[data-choice$="order-slot"] .turn-choice-option').map(button => button.text()))
         .toEqual(['1 · Коричневый билет', '2 · Розовый билет', '3 · Билет любого цвета']);
-    await restored.get('.tablet-toggle').trigger('click');
+    await restored.get('.game-status button[aria-controls="player-tablet"]').trigger('click');
     const cells = restored.findAll('#player-tablet .tablet-order');
     const placementIcons = cells.map(cell => cell.get('.tablet-order-placement'));
     expect(placementIcons.map(icon => icon.attributes('data-color'))).toEqual(['B', 'R', 'any']);
@@ -730,8 +729,8 @@ it('после раскрытия заказов выбирает оставле
     await button('Управление').trigger('click');
     await button('После действия локации').trigger('click');
     await button('Получить награду заказа').trigger('click');
-    await view.get('[data-tablet-choice="1"]').trigger('click');
-    const assistant = view.get('[data-tablet-choice="assistant-1"]');
+    await view.get('[aria-label="Выбор карты заказа"] .tablet-choice-card[data-value="1"]').trigger('click');
+    const assistant = view.get('[data-choice="reward-assistant"] button[data-value="assistant-1"]');
     expect(assistant.text()).toBe('Ассистент с локации «Медиацентр»');
     await assistant.trigger('click');
     await view.get('[data-choice="management-reward-visitor-type"] button[data-value="B"]').trigger('click');
@@ -852,12 +851,12 @@ it('позволяет назначить на новый заказ помощ�
     await view.get('button[aria-label="Отдел продаж"][data-playable="true"]').trigger('click');
     await view.get('button[aria-label="Получить заказ"][data-playable="true"]').trigger('click');
     await view.get('.order-selection__card').trigger('click');
-    await view.get('[data-tablet-choice="1"]').trigger('click');
+    await view.get('.turn-choice-option[data-value="1"]').trigger('click');
     await button('Управление').trigger('click');
     await button('После действия локации').trigger('click');
     await button('Получить награду заказа').trigger('click');
-    await view.get('[data-tablet-choice="1"]').trigger('click');
-    const assistant = view.get('[data-tablet-choice="assistant-1"]');
+    await view.get('[aria-label="Выбор карты заказа"] .tablet-choice-card[data-value="1"]').trigger('click');
+    const assistant = view.get('[data-choice="reward-assistant"] button[data-value="assistant-1"]');
     expect(assistant.text()).toBe('Ассистент · офис');
     await assistant.trigger('click');
     await view.get('.turn-draft').trigger('submit');
@@ -945,33 +944,52 @@ it('при нехватке монет для покупки требует до
     await view.get('button.artwork-card[data-playable="true"]').trigger('click');
     await view.get('[data-choice="purchase-type"] button[data-value="regular"]').trigger('click');
     expect(view.findAll('[data-choice="target-influence"] button').map(item => item.attributes('data-value'))).toEqual(['0']);
-    expect(view.get('[data-choice="target-influence"] button[data-value="0"]').text()).toBe('0 · +3 монеты');
+    expect(view.get('[data-choice="target-influence"] button[data-value="0"]').text()).toBe('0 · +3');
     expect(button('Подтвердить ход').attributes('disabled')).toBeDefined();
     await view.get('[data-choice="target-influence"] button[data-value="0"]').trigger('click');
     expect(button('Подтвердить ход').attributes('disabled')).toBeUndefined();
 });
-it('показывает итоговую известность при рекламе с учётом цены рекламы и предела известности', async () => {
-    const initial = response();
+"use strict";
+it.each([false, true])('показывает стоимость рекламы, награду, цену продажи и свои работы (выдворение: %s)', async (ejection) => {
+    const playerId = ejection ? member : owner;
+    const initial = response(playerId, ejection);
     const data = { ...initial, projection: { ...initial.projection,
-            players: initial.projection.players.map(player => player.id === owner ? { ...player, influence: 15 } : player),
-            playerBoards: initial.projection.playerBoards.map(board => board.playerId === owner
-                ? { ...board, galleristPosition: 'LOC-SALES_OFFICE' } : board),
+            pendingEjectionOpportunity: ejection ? { playerId, locationId: 'LOC-MEDIA_CENTER' } : null,
+            players: initial.projection.players.map(player => player.id === playerId ? { ...player, influence: ejection ? 20 : 15 } : player),
+            playerBoards: initial.projection.playerBoards.map(board => board.playerId === playerId
+                ? { ...board, galleristPosition: 'LOC-SALES_OFFICE', gallery: {
+                        artworkSlots: [{ artworkId: 'WORK-D-02', artistId, saleValue: 17, isMasterpiece: false }, null, null, null],
+                        visitors: [{ id: 'celebrity', type: 'R' }],
+                    } } : board),
             artistMarket: { slots: [{ ...artist, isOpen: true, fame: 16, promotionLevel: 1 }] },
             promotionSupply: { tokenIdsByLevel: { ...initial.projection.promotionSupply.tokenIdsByLevel, 2: ['PROMOTION-2-1'] } },
         } };
     transport.invoke.mockResolvedValue({ data, error: null });
-    const view = mount(GameSession, { props: { profileId: owner, initialGame: readGameView(data, gameId, owner) } });
+    const view = mount(GameSession, { props: { profileId: playerId, initialGame: readGameView(data, gameId, playerId) } });
     await flushPromises();
     const button = (label) => view.findAll('button').find(item => item.text() === label);
-    await button('Основное действие').trigger('click');
-    await view.get('button[aria-label="Медиацентр"][data-playable="true"]').trigger('click');
-    await view.get('button[aria-label="Рекламировать художника"][data-playable="true"]').trigger('click');
-    await button('Пропустить шаг').trigger('click');
-    await view.get('button.artist-card[data-playable="true"]').trigger('click');
+    if (ejection) {
+        await button('Выполнить действие локации за влияние').trigger('click');
+        await button('Рекламировать художника').trigger('click');
+    }
+    else {
+        await button('Основное действие').trigger('click');
+        await view.get('button[aria-label="Медиацентр"][data-playable="true"]').trigger('click');
+        await view.get('button[aria-label="Рекламировать художника"][data-playable="true"]').trigger('click');
+        await button('Пропустить шаг').trigger('click');
+    }
+    const card = view.get('button.artist-card[data-playable="true"]');
+    expect(card.text()).toContain(ejection ? 'Расход влияния 7 (5 за действие при выдворении + 2 за рекламу) → отметка 13' : 'Расход влияния 2 → отметка 13');
+    expect(card.text()).toContain('Бонус · +2 влияния (на шкале 15)');
+    expect(card.text()).toContain('Цена продажи после рекламы · 17 монет');
+    expect(card.text()).toContain(`Работы в вашей галерее · ${artworkLabel('WORK-D-02')}`);
+    await card.trigger('click');
     const payment = view.get('[data-choice="target-influence"]');
-    expect(payment.get('p').text()).toContain('16 → 17');
+    expect(payment.get('p').text()).toContain('16 → 17 (+1) · цена продажи 17 монет');
     expect(payment.findAll('button.turn-choice-option').map(option => option.text())).toEqual([
-        '0 · известность 16 → 19 (+3)', '5 · известность 16 → 19 (+3)', '10 · известность 16 → 18 (+2)',
+        '0 · Расход влияния 15 · известность 16 → 19 (+3) · цена продажи 20 монет · Суперзвезда: +5 монет',
+        '5 · Расход влияния 10 · известность 16 → 19 (+3) · цена продажи 20 монет · Суперзвезда: +5 монет',
+        '10 · Расход влияния 5 · известность 16 → 18 (+2) · цена продажи 17 монет',
     ]);
 });
 it.each([false, true])('учитывает проданную работу и предлагает свободные клетки для жетона рынка (%s)', async (ownsToken) => {
@@ -1004,8 +1022,8 @@ it.each([false, true])('учитывает проданную работу и п
     const reputationChoice = view.get('[aria-label="Выбор клетки репутации"] .tablet-choice-card[data-value="BOARD-REP-R3-L"]');
     expect(reputationChoice.text()).toContain('Влияние');
     expect(reputationChoice.text()).toContain('2 влияния за каждую знаменитость');
-    expect(view.find('[data-tablet-choice="BOARD-REP-R2-L"]').exists()).toBe(!ownsToken);
-    expect(view.find('[data-tablet-choice="BOARD-REP-R3-L"]').exists()).toBe(true);
+    expect(view.find('[aria-label="Выбор клетки репутации"] .tablet-choice-card[data-value="BOARD-REP-R2-L"]').exists()).toBe(!ownsToken);
+    expect(view.find('[aria-label="Выбор клетки репутации"] .tablet-choice-card[data-value="BOARD-REP-R3-L"]').exists()).toBe(true);
 });
 it('показывает клетки ставок с иконками в модалке выбора рынка', async () => {
     const initial = response();

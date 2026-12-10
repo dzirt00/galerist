@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import {computed, nextTick, ref, watch} from 'vue'
-import {calculateArtworkPurchaseCost, calculateFinalInfluenceCoins, calculateInfluenceAfterGain, calculateIntermediateIncome, getArtworkSaleValueThresholds, marketColumns, setupComponentCatalog as catalog} from '@galerist/game-engine'
+import {calculateArtworkPurchaseCost, calculateFinalInfluenceCoins, calculateInfluenceAfterGain, calculateIntermediateIncome, calculateMarketLeadership, getArtworkSaleValueThresholds, marketColumns, setupComponentCatalog as catalog} from '@galerist/game-engine'
 import BoardIcon from './BoardIcon.vue'
+import ArtistPreview from './ArtistPreview.vue'
 import ArtworkImage from './ArtworkImage.vue'
 import ArtworkPurchaseSummary from './ArtworkPurchaseSummary.vue'
 import BoardVisitor from './BoardVisitor.vue'
@@ -12,7 +13,7 @@ import TurnDraftPanel from './TurnDraftPanel.vue'
 import TurnConsequences from './TurnConsequences.vue'
 import FinalScoringPanel from './FinalScoringPanel.vue'
 import GameTurnClock from './GameTurnClock.vue'
-import {artistCategoryLabels, artistLabel, artistName, artistOpeningBonus, artworkGenreLabels, artworkLabel, artworkTicketRewardLabels, genres, journalLabel, orderCardDisplay, orderLabel, rewardIcons, rewardText, ticketColors, visitorIcons, visitors} from './utils/game-labels'
+import {artistCategoryLabels, artistLabel, artistName, artistOpeningBonus, artworkGenreLabels, artworkLabel, artworkTicketRewardLabels, genres, journalLabel, orderCardDisplay, orderGenreIcons, orderRewardIcons, rewardIcons, rewardText, ticketColors, visitorIcons, visitors} from './utils/game-labels'
 import {coinLabel, reputationDetails} from './utils/scoring-labels'
 import {startingLocationLabels, type GameView, type StartingLocationId} from './utils/lobby-validation'
 import type {ConsequenceAction, PlayingAction} from './types/playing-action'
@@ -40,7 +41,6 @@ const board = computed(() => projection.value?.playerBoards.find(item => item.pl
 const resources = computed(() => projection.value?.players.find(item => item.id === props.profileId))
 const activePlayer = computed(() => props.game.players.find(item => item.id === props.game.activePlayerId))
 const clockPlayer = computed(() => props.game.players.find(item => item.id === props.game.turnClock?.playerId))
-const viewer = computed(() => props.game.players.find(item => item.id === props.profileId))
 const viewedPlayerId = computed(() => tabletPlayerId.value ?? props.profileId)
 const isOwnTablet = computed(() => viewedPlayerId.value === props.profileId)
 const ownTabletOpen = computed(() => tabletOpen.value && isOwnTablet.value)
@@ -73,6 +73,7 @@ const panelHeading = computed(() => isSetup.value || scoringGame.value || conseq
 const turnTitle = computed(() => scoringGame.value ? phaseLabel.value : isSetup.value ? 'Подготовка партии'
   : consequence.value === 'reputation' ? 'Стартовая репутация' : consequence.value === 'ejection' ? 'Выдворение' : panelHeading.value)
 const turnButtonLabel = computed(() => canDraft.value ? 'Открыть ход' : turnTitle.value)
+const turnNeedsAction = computed(() => !props.locked && (canDraft.value || consequence.value === 'ejection'))
 const endConditions = computed(() => {
   const conditions = props.game.phase === 'setup' ? null : props.game.endConditions
   return conditions ? [
@@ -226,41 +227,40 @@ const artistRows = computed(() => (['D', 'A', 'S', 'P'] as const).map(id => {
     artists: projection.value?.artistMarket.slots.filter(item => item.genre === id).map(item => {
       const prepared = projection.value?.artistSetup.slots.find(slot => slot.artistId === item.artistId)
       const openingBonus = item.isOpen ? undefined : artistOpeningBonus(prepared?.bonus?.reward)
-      const initialFame = catalog.artists.find(artist => artist.id === item.artistId)?.initialFame
+      const artistDefinition = catalog.artists.find(artist => artist.id === item.artistId)
+      const initialFame = artistDefinition?.initialFame
       const purchaseCost = item.fame === null ? undefined
         : calculateArtworkPurchaseCost('regular', initialFame ?? item.fame, item.fame)
       const fameAndPurchaseCost = purchaseCost === undefined ? undefined : `${item.fame} / ${purchaseCost}`
-      const saleValueLines = getArtworkSaleValueThresholds(item.artistId).map(({fame, saleValue}) =>
-        `Известность от ${fame} → ${coinLabel(saleValue)}`)
+      const fameProgression = getArtworkSaleValueThresholds(item.artistId)
       return {
         ...item, title: artistLabel(item.artistId), name: artistName(item.artistId),
         status: item.isOpen ? `Известность / цена покупки · ${fameAndPurchaseCost ?? '—'}` : 'Закрыт',
-        fameAndPurchaseCost, saleValueLines,
+        fameAndPurchaseCost, fameProgression, genreLabel: artworkGenreLabels[id],
+        categoryLabel: artistCategoryLabels[item.category],
+        initialFame, initialPromotion: artistDefinition?.initialPromotion,
+        startingPurchaseCost: initialFame === undefined ? undefined
+          : coinLabel(calculateArtworkPurchaseCost('regular', initialFame, initialFame)),
+        openingBonusIcon: openingBonus ? artistBonusIcon(prepared?.bonus?.reward) : undefined,
+        openingBonusText: openingBonus ? artistBonusText(prepared?.bonus?.reward, openingBonus.label) : undefined,
         signatures: prepared?.availableSignatureTokenIds ?? [],
-        openingBonus, openingBonusReward: prepared?.bonus?.reward,
+        openingBonus,
         bonusDescriptionId: openingBonus ? `artist-bonus-${item.artistId}` : undefined,
       }
     }),
   }
 }))
 const closedArtistChoice = computed(() => activeField.value?.id === 'artist' && interaction.value?.selectedAction === 'openArtist')
-const artistOptionById = computed(() => new Map(artistRows.value.flatMap(row => (row.artists ?? []).map(artist => {
-  const definition = catalog.artists.find(item => item.id === artist.artistId)
-  const initialFame = definition?.initialFame
-  return [artist.artistId, {
-    ...artist, genreLabel: row.label, initialFame,
-    initialPromotion: definition?.initialPromotion,
-    startingPurchaseCost: initialFame === undefined ? undefined
-      : calculateArtworkPurchaseCost('regular', initialFame, initialFame),
-    fameProgression: getArtworkSaleValueThresholds(artist.artistId),
-  }] as const
-}))))
+const artistOptionById = computed(() => new Map(closedArtistChoice.value
+  ? artistRows.value.flatMap(row => (row.artists ?? []).map(artist => [artist.artistId, artist] as const))
+  : []))
 const orders = computed(() => Object.entries(projection.value?.orderMarket.visibleOrders ?? {}).map(([slot, id]) => {
   const definition = id ? orderCardDisplay(id) : undefined
   return {slot, id, label: definition?.label ?? (id ? 'Заказ' : 'Пусто'),
     genreLabel: definition?.genreLabel ?? 'Заказ',
-    icon: definition ? genreIcons[definition.genre] : 'order',
-    rewardIcon: rewardIcons[definition?.reward ?? ''] ?? 'order', reward: definition && rewardText[definition.reward]}
+    icon: definition ? orderGenreIcons[definition.genre] : 'order',
+    rewardIcon: orderRewardIcons[definition?.reward ?? ''] ?? rewardIcons[definition?.reward ?? ''] ?? 'order',
+    reward: definition?.rewardLabel}
 }))
 const market = computed(() => {
   const columns = ([1, 2, 3] as const).filter(column =>
@@ -298,20 +298,47 @@ const market = computed(() => {
     }),
   }))}
 })
+const marketLeadership = computed(() => {
+  const standings = calculateMarketLeadership(props.game.players, projection.value?.internationalMarket.marketAssistants ?? [])
+  const columns = market.value.columns.map(({number}) => number)
+  const payout = (playerId: string, coins: number) => ({
+    playerId, coins, seat: seatByPlayer.value.get(playerId),
+    label: `${labelByPlayer.value.get(playerId)} · ${coinLabel(coins)}`,
+  })
+  const lastPlace = Math.max(Math.min(3, props.game.players.length), ...standings.map(item => item.place))
+  return {
+    columns: columns.map(number => ({number, label: `Колонка ${number}`})),
+    rows: Array.from({length: lastPlace}, (_, index) => {
+      const place = index + 1
+      return {place, label: `${place}-е место`, cells: columns.map(column => {
+        const players = standings.filter(item => item.column === column && item.place === place)
+          .map(item => payout(item.playerId, item.coinsAwarded))
+        return {column, players, empty: players.length === 0}
+      })}
+    }),
+    totals: props.game.players.map(({id}) => payout(id, standings.filter(item => item.playerId === id)
+      .reduce((sum, item) => sum + item.coinsAwarded, 0))),
+  }
+})
 const marketChoiceAction = computed(() => activeField.value?.id === 'cell' &&
   ['claimReputationToken', 'placeAuctionBid'].includes(interaction.value?.selectedAction ?? '')
   ? interaction.value?.selectedAction : undefined)
 const marketChoiceIds = computed(() => marketChoiceAction.value ? activeField.value?.options.map(option => option.value) ?? [] : [])
 const promotionLevels = new Map(catalog.promotionTokens.map(token => [token.level, token]))
-const supply = computed(() => Array.from(promotionLevels.values(), ({level, influenceCost, reward}) => ({
-  id: `promotion-${level}`, level, influenceCost, count: projection.value?.promotionSupply.tokenIdsByLevel[level].length ?? 0,
-  icon: rewardIcons[reward], reward: rewardText[reward],
-})))
-const boardOrders = computed(() => Object.entries(board.value?.boardOrders ?? {}).map(([slot, item]) => ({
-  slot, label: item.orderId ? orderLabel(item.orderId) : 'Пустая клетка', assistant: item.assistant,
-  status: item.orderStatus === 'completed' ? 'Выполнен' : item.orderStatus === 'unfulfilled' ? 'Открыт' : '',
-  reward: board.value?.orderRewardSides[slot] === 'coins' ? 'Монеты' : board.value?.orderRewardSides[slot] === 'influence' ? 'Влияние' : '',
-})))
+const promotionRewardIcons: Record<string, readonly string[]> = {
+  'TICKET-ANY': ['hire-ticket'],
+  INFLUENCE: ['resource-influence'],
+  'TICKET-DIFF2': ['hire-ticket', 'hire-ticket'],
+  COINS: ['resource-coins'],
+  'VISITOR-ANY': ['visitor'],
+}
+const supply = computed(() => Array.from(promotionLevels.values(), ({level, influenceCost, reward}) => {
+  const count = projection.value?.promotionSupply.tokenIdsByLevel[level].length ?? 0
+  return {
+    id: `promotion-${level}`, level, influenceCost, count, icons: promotionRewardIcons[reward],
+    reward: rewardText[reward], stock: count ? `В запасе · ${count}` : 'Нет в запасе',
+  }
+}))
 const influencePlayers = computed(() => (projection.value?.players ?? []).map(player => ({
   id: player.id, seat: seatByPlayer.value.get(player.id), influence: player.influence,
   label: `${labelByPlayer.value.get(player.id)} · ${player.influence}`,
@@ -322,8 +349,6 @@ const influenceTrack = computed(() => Array.from({length: 36}, (_, value) => {
     players: influencePlayers.value.filter(player => player.influence === value),
     coins: value === 0 || coins !== calculateFinalInfluenceCoins(value - 1) ? coins : null}
 }))
-const reputationCount = computed(() => Object.keys(board.value?.boardReputationTokens ?? {}).length)
-const activeOrderCount = computed(() => boardOrders.value.filter(item => item.status === 'Открыт').length)
 const tabletChoice = computed(() => Boolean(activeField.value && ['order-slot', 'management-order-slot',
   'reputation-order-slot', 'reward-slot', 'board-cell', 'reputation-cell', 'assistant', 'reward-assistant', 'leave-assistant'].includes(activeField.value.id)))
 const tabletOptions = computed(() => tabletChoice.value ? activeField.value?.options ?? [] : [])
@@ -337,7 +362,7 @@ const ticketPreviewColors = computed(() => new Set(ticketChoice.value
   : []))
 const boardTargets = computed(() => {
   const field = activeField.value
-  const targets = new Map<string, {value: string, label: string}>()
+  const targets = new Map<string, {value: string, label: string, description?: string}>()
   if (!field) return targets
   const visitorIds = new Set([...plazaVisitors.value, ...galleryRows.value.flatMap(item => [...item.visitors, ...(item.vestibule ?? [])])]
     .map(item => item.id))
@@ -357,6 +382,11 @@ const boardTargets = computed(() => {
   }
   return targets
 })
+const artistChoiceDescriptions = computed(() => new Map(
+  [...boardTargets.value].flatMap(([id, option]) => option.description
+    ? [[id, {id: `artist-choice-${id}`, text: option.description}] as const] : []),
+))
+const artistChoiceDescription = (id: string) => artistChoiceDescriptions.value.get(id)
 const choosingArtworkArtist = computed(() =>
   activeField.value?.id === 'artist' && interaction.value?.selectedAction === 'artworkPurchase')
 const artworkPurchaseChoices = computed(() => {
@@ -383,12 +413,7 @@ const cardDetails = computed(() => {
   }
   for (const row of artistRows.value) {
     for (const artist of row.artists ?? []) {
-      const bonus = artist.openingBonus
-      cards.set(artist.artistId, {title: artist.title, lines: [
-        artist.status, ...(bonus ? [`Бонус открытия · ${bonus.label}. ${bonus.explanation}`] : []),
-        `Реклама · ${artist.promotionLevel}`, `Доступно подписей · ${artist.signatures.length}`,
-        'Цена продажи работы', ...artist.saleValueLines,
-      ]})
+      cards.set(artist.artistId, {title: artist.title, lines: []})
     }
     if (row.artwork) {
       const lines = [
@@ -570,8 +595,6 @@ function chooseLocation(id: StartingLocationId) {
         <strong>Г / ГАЛЕРИСТ</strong>
         <span class="game-participants">Игроков: {{ game.players.length }}</span>
         <nav aria-label="Игровой экран">
-          <button type="button" aria-haspopup="dialog" aria-controls="player-tablet" :aria-expanded="ownTabletOpen" @click="openTablet()">Мой планшет</button>
-          <button type="button" aria-haspopup="dialog" aria-controls="game-action" @click="openPanel('turn')">{{ turnButtonLabel }}</button>
           <button type="button" aria-haspopup="dialog" aria-controls="game-action" @click="openPanel('journal')">Журнал</button>
           <slot name="navigation" />
         </nav>
@@ -589,6 +612,10 @@ function chooseLocation(id: StartingLocationId) {
               </span>
             </template>
             <span v-if="game.turnClock && clockPlayer" class="turn-clock"><BoardIcon name="clock" /><GameTurnClock :deadline-at="game.turnClock.deadlineAt" :player-name="clockPlayer.name" /></span>
+            <div class="game-status-actions">
+              <button type="button" aria-haspopup="dialog" aria-controls="player-tablet" :aria-expanded="ownTabletOpen" @click="openTablet()">Мой планшет</button>
+              <button type="button" aria-haspopup="dialog" aria-controls="game-action" :data-playable="turnNeedsAction" @click="openPanel('turn')">{{ turnButtonLabel }}</button>
+            </div>
           </div>
         </div>
       </div>
@@ -705,42 +732,45 @@ function chooseLocation(id: StartingLocationId) {
         <details class="board-reference">
           <summary>Рынок, художники и ресурсы поля</summary>
         <section class="orders-bar" aria-label="Открытые заказы, касса и мешочек">
-          <strong class="orders-heading">Открытые<br>заказы</strong>
+          <header class="orders-header">
+            <h3 class="orders-heading">Открытые заказы</h3>
+            <span class="order-deck"><BoardIcon name="order-action" /> Колода <b>{{ projection.orderMarket.remainingOrderCount }}</b></span>
+          </header>
           <div class="open-orders">
             <div v-for="order in orders" :key="order.slot" class="order-slot">
               <button
                 v-if="order.id" type="button" class="order-card" :title="order.label" :aria-label="order.label"
                 :data-playable="boardTargets.has(order.id)" @click="inspectCard(order.id)">
-                <span class="order-front"><BoardIcon :name="order.icon" /></span>
-                <span class="order-reward" :title="order.reward"><BoardIcon :name="order.rewardIcon" /></span>
-                <span class="order-genre">{{ order.genreLabel }}</span>
+                <span class="order-front"><BoardIcon :name="order.icon" /><strong class="order-genre">{{ order.genreLabel }}</strong></span>
+                <span v-if="order.reward" class="order-reward"><BoardIcon :name="order.rewardIcon" />{{ order.reward }}</span>
               </button>
               <span v-else class="order-empty">Пусто</span>
               <button v-if="order.id" type="button" class="order-help" :aria-label="`Подробности: ${order.label}`" @click="showCardDetails(order.id)">?</button>
             </div>
           </div>
-          <span class="order-deck"><BoardIcon name="order" /> Колода {{ projection.orderMarket.remainingOrderCount }}</span>
-          <div class="ticket-bank">
-            <span>Касса<small>Билеты в запасе</small></span>
-            <template v-for="ticket in bankTickets" :key="ticket.color">
-              <button
-                v-if="ticket.choice" type="button" class="ticket" :data-color="ticket.color" :aria-label="ticket.choice" :title="ticket.choice"
-                data-playable="true" @click="chooseOnBoard(ticket.color)">
-                <BoardIcon name="ticket" />{{ ticket.count }}
-              </button>
-              <span v-else class="ticket" :data-color="ticket.color" :title="ticket.label"><BoardIcon name="ticket" />{{ ticket.count }}</span>
-            </template>
-          </div>
-          <div class="visitor-bag">
-            <span>Мешочек · {{ projection.visitorBag.visitorCount }}</span>
-            <span v-for="visitor in bagVisitors" :key="visitor.type" class="visitor-bag-count">
-              <span class="market-visitor-icon" :data-color="visitor.type"><BoardIcon :name="visitorIcons[visitor.type]" /></span>
-              {{ visitor.label }} {{ visitor.count }}
-            </span>
+          <div class="orders-resources">
+            <div class="ticket-bank resources">
+              <h4>Касса</h4>
+              <template v-for="ticket in bankTickets" :key="ticket.color">
+                <button
+                  v-if="ticket.choice" type="button" class="ticket" :data-color="ticket.color" :aria-label="ticket.choice" :title="ticket.choice"
+                  data-playable="true" @click="chooseOnBoard(ticket.color)">
+                  <BoardIcon name="hire-ticket" /><b>{{ ticket.count }}</b>
+                </button>
+                <span v-else class="ticket" :data-color="ticket.color" :title="ticket.label"><BoardIcon name="hire-ticket" /><b>{{ ticket.count }}</b></span>
+              </template>
+            </div>
+            <div class="visitor-bag">
+              <h4>Мешочек · {{ projection.visitorBag.visitorCount }}</h4>
+              <span v-for="visitor in bagVisitors" :key="visitor.type" class="visitor-bag-count">
+                <span class="market-visitor-icon" :data-color="visitor.type"><BoardIcon :name="visitorIcons[visitor.type]" /></span>
+                {{ visitor.label }} {{ visitor.count }}
+              </span>
+            </div>
           </div>
         </section>
         <div class="game-field">
-          <section class="market-surface">
+          <section class="market-surface market-board-surface">
             <h3>Международный рынок</h3>
             <small class="market-visitor-source">Посетители в вестибюле</small>
             <table>
@@ -763,11 +793,11 @@ function chooseLocation(id: StartingLocationId) {
               </th></tr></thead>
               <tbody>
                 <tr v-for="row in market.reputation" :key="row.id">
-                  <th scope="row" :title="row.label" :aria-label="row.label"><BoardIcon :name="row.icon" /></th>
+                  <th scope="row" class="market-row-genre" :title="row.label" :aria-label="row.label"><BoardIcon :name="row.icon" /></th>
                   <td v-for="cell in row.cells" :key="cell.column" class="market-cell">
                     <button
                     v-if="cell.id && (cell.assistant || cell.token)" type="button" class="market-piece"
-                      :data-playable="boardTargets.has(cell.id)" :aria-label="boardTargets.get(cell.id)?.label ?? cell.token?.name"
+                      :data-playable="boardTargets.has(cell.id)" :aria-label="boardTargets.get(cell.id)?.label ?? cell.token?.name ?? cell.assistant"
                       :title="cell.token?.hint ?? cell.assistant" @click="inspectCard(cell.id)">
                       <BoardIcon v-if="cell.assistant" name="assistant-meeple" class="market-assistant" :data-seat="cell.assistantSeat" />
                       <span v-if="cell.assistant">{{ cell.assistant }}</span>
@@ -777,19 +807,56 @@ function chooseLocation(id: StartingLocationId) {
                   </td>
                 </tr>
                 <tr v-for="row in market.bids" :key="row.bid">
-                  <th scope="row" :aria-label="row.label"><span class="coin">{{ row.bid }}</span></th>
+                  <th scope="row" :aria-label="row.label">
+                    <span class="market-bid-cost"><BoardIcon name="resource-coins" />{{ row.bid }}</span>
+                  </th>
                   <td v-for="cell in row.cells" :key="cell.column" class="market-cell" :title="cell.assistant ?? cell.reward">
                     <button
                     v-if="cell.id && cell.icon" type="button" class="market-bid" :data-playable="boardTargets.has(cell.id)"
                       :aria-label="boardTargets.get(cell.id)?.label ?? cell.assistant ?? cell.reward" @click="inspectCard(cell.id)">
                       <BoardIcon v-if="cell.assistant" name="assistant-meeple" class="market-assistant" :data-seat="cell.assistantSeat" />
-                      <BoardIcon v-else :name="cell.icon" />
-                      <span>{{ cell.assistant ?? cell.reward }}</span>
+                      <span v-if="cell.assistant">{{ cell.assistant }}</span>
+                      <BoardIcon :name="cell.icon" />
+                      <span>{{ cell.reward }}</span>
                     </button>
                   </td>
                 </tr>
               </tbody>
             </table>
+            <section class="market-leadership" aria-labelledby="market-leadership-heading">
+              <h4 id="market-leadership-heading">Лидерство</h4>
+              <table aria-labelledby="market-leadership-heading">
+                <thead>
+                  <tr>
+                    <td />
+                    <th v-for="column in marketLeadership.columns" :key="column.number" scope="col" :aria-label="column.label">{{ column.number }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="row in marketLeadership.rows" :key="row.place">
+                    <th scope="row" :aria-label="row.label">{{ row.place }}-е</th>
+                    <td v-for="cell in row.cells" :key="cell.column" class="market-standing-cell">
+                      <span
+                        v-for="player in cell.players" :key="player.playerId" class="market-payout"
+                        role="img" :aria-label="player.label" :title="player.label">
+                        <BoardIcon name="assistant-meeple" class="market-payout-player" :data-seat="player.seat" />
+                        <span class="market-payout-coins"><BoardIcon name="resource-coins" />{{ player.coins }}</span>
+                      </span>
+                      <span v-if="cell.empty" aria-label="Место свободно">—</span>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+              <div class="market-standing-totals">
+                <h5>Итого</h5>
+                <span
+                  v-for="player in marketLeadership.totals" :key="player.playerId" class="market-payout"
+                  role="img" :aria-label="player.label" :title="player.label">
+                  <BoardIcon name="assistant-meeple" class="market-payout-player" :data-seat="player.seat" />
+                  <span class="market-payout-coins"><BoardIcon name="resource-coins" />{{ player.coins }}</span>
+                </span>
+              </div>
+            </section>
           </section>
           <section class="artists-surface" aria-label="Художники и работы">
             <article v-for="row in artistRows" :key="row.id" class="artist-row">
@@ -798,16 +865,21 @@ function chooseLocation(id: StartingLocationId) {
                 <div v-for="artist in row.artists" :key="artist.artistId" class="artist-slot">
                   <button
                     type="button" class="artist-card" :data-category="artist.category" :aria-label="artist.title" :title="artist.title"
-                    :aria-describedby="artist.bonusDescriptionId"
+                    :aria-describedby="artistChoiceDescription(artist.artistId)?.id ?? artist.bonusDescriptionId"
                     :data-playable="boardTargets.has(artist.artistId)" @click="inspectCard(artist.artistId)">
-                    <BoardIcon :name="row.icon" />
-                    <strong class="artist-name">{{ artist.name }}</strong>
-                    <span v-if="artist.isOpen" class="artist-fame" :title="artist.status"><BoardIcon name="star" /><span>Известность / покупка</span> {{ artist.fameAndPurchaseCost }}</span>
-                    <small v-else-if="artist.openingBonus" :id="artist.bonusDescriptionId" class="artist-opening-bonus" :title="artist.openingBonus.explanation">
-                      Бонус · <BoardIcon v-if="artistBonusIcon(artist.openingBonusReward)" :name="artistBonusIcon(artist.openingBonusReward)" /> {{ artistBonusText(artist.openingBonusReward, artist.openingBonus.label) }}
+                    <ArtistPreview :artist="artist" :bonus-description-id="artist.bonusDescriptionId" class="artist-card-preview">
+                      <template #name>
+                        <strong class="artist-name">{{ artist.name }}</strong>
+                      </template>
+                      <template #current>
+                        <b v-if="artist.isOpen" :title="artist.status">Известность / покупка · {{ artist.fameAndPurchaseCost }}</b>
+                        <b v-if="artist.isOpen">Реклама · {{ artist.promotionLevel }}</b>
+                        <small v-else>{{ artist.status }}</small>
+                      </template>
+                    </ArtistPreview>
+                    <small v-if="artistChoiceDescription(artist.artistId)" :id="artistChoiceDescription(artist.artistId)?.id">
+                      {{ artistChoiceDescription(artist.artistId)?.text }}
                     </small>
-                    <span v-else>{{ artist.status }}</span>
-                    <small class="artist-promotion" title="Реклама"><BoardIcon name="media" /><span>Реклама</span> {{ artist.promotionLevel }}</small>
                   </button>
                   <div class="signatures" aria-label="Доступные подписи">
                     <span v-for="signature in artist.signatures" :key="signature" :title="artist.name" :data-category="artist.category">✎</span>
@@ -834,28 +906,44 @@ function chooseLocation(id: StartingLocationId) {
             </article>
           </section>
         </div>
-        <div class="promotion-supply" aria-label="Запас рекламы">
-          <strong>Медиацентр<small>Жетоны рекламы</small></strong>
-          <button v-for="item in supply" :key="item.id" type="button" class="promotion-token" :title="item.reward" @click="inspectCard(item.id)">
-            <span class="promotion-count"><b>{{ item.level }}</b><small>×{{ item.count }}</small></span>
-            <BoardIcon :name="item.icon" />
-            <span class="promotion-cost"><BoardIcon name="influence" />{{ item.influenceCost }}</span>
-          </button>
-        </div>
-        <section class="influence-scale" aria-label="Шкала влияния">
+        <section class="promotion-supply" aria-labelledby="promotion-supply-heading">
+          <h3 id="promotion-supply-heading"><BoardIcon name="action-advertise-artist" />Жетоны рекламы</h3>
+          <div class="promotion-tokens">
+            <button v-for="item in supply" :key="item.id" type="button" class="promotion-token" @click="inspectCard(item.id)">
+              <span class="promotion-token-heading">Уровень {{ item.level }}</span>
+              <span class="promotion-reward">
+                <span class="promotion-reward-icons">
+                  <BoardIcon v-for="(icon, position) in item.icons" :key="position" :name="icon" />
+                </span>
+                {{ item.reward }}
+              </span>
+              <span class="promotion-token-footer">
+                <span class="promotion-cost"><BoardIcon name="resource-influence" />{{ item.influenceCost }} влияния</span>
+                <span>{{ item.stock }}</span>
+              </span>
+            </button>
+          </div>
+        </section>
+        <section class="influence-scale" aria-labelledby="influence-scale-title">
+          <h3 id="influence-scale-title">Шкала влияния</h3>
           <ul class="influence-players" aria-label="Влияние игроков">
             <li v-for="player in influencePlayers" :key="player.id">
-              <span class="influence-marker" :data-seat="player.seat" aria-hidden="true">{{ player.seat }}</span>
+              <span class="influence-marker" :data-seat="player.seat" aria-hidden="true"><BoardIcon name="gallerist" /></span>
               <span>{{ player.label }}</span>
             </li>
           </ul>
           <ol class="influence-track" aria-label="Деления шкалы влияния">
             <li v-for="item in influenceTrack" :key="item.value" :aria-current="item.current" :data-milestone="item.milestone">
-              <span>{{ item.value }}</span><small v-if="item.coins !== null" class="coin" title="Монеты при финальном подсчёте">{{ item.coins }}</small>
+              <span>{{ item.value }}</span>
+              <small v-if="item.coins !== null" class="coin" title="Монеты при финальном подсчёте">
+                <BoardIcon name="resource-coins" />{{ item.coins }}
+              </small>
               <div v-if="item.players.length" class="influence-markers">
                 <span
                   v-for="player in item.players" :key="player.id" class="influence-marker"
-                  :data-seat="player.seat" role="img" :aria-label="player.label" :title="player.label">{{ player.seat }}</span>
+                  :data-seat="player.seat" role="img" :aria-label="player.label" :title="player.label">
+                  <BoardIcon name="gallerist" />
+                </span>
               </div>
             </li>
           </ol>
@@ -878,21 +966,19 @@ function chooseLocation(id: StartingLocationId) {
           </article>
         </section>
         <section v-if="inspectedCard" class="card-details" aria-label="Подробности">
-          <div v-if="inspectedArtist" class="artist-detail-card" :data-category="inspectedArtist.category">
-            <div class="artist-detail-card__heading">
+          <ArtistPreview v-if="inspectedArtist" :artist="inspectedArtist" class="artist-detail-card" show-bonus-explanation>
+            <template #name>
               <strong>{{ inspectedArtist.name }}</strong>
-              <span>{{ inspectedArtist.categoryLabel }}</span>
-            </div>
-            <div class="artist-detail-card__facts">
-              <span>{{ inspectedArtist.status }}</span>
-              <span v-if="inspectedArtist.openingBonus">Бонус · {{ inspectedArtist.openingBonus.label }}</span>
-              <span>Реклама · {{ inspectedArtist.promotionLevel }}</span>
-              <span>Подписи · {{ inspectedArtist.signatures.length }}</span>
-            </div>
-          </div>
+            </template>
+            <template #current>
+              <b>{{ inspectedArtist.status }}</b>
+              <b>Реклама · {{ inspectedArtist.promotionLevel }}</b>
+              <b>Доступно подписей · {{ inspectedArtist.signatures.length }}</b>
+            </template>
+          </ArtistPreview>
           <ArtworkImage v-if="inspectedCard.genre" :artwork-id="selectedCardId" class="art detail-art" :data-genre="inspectedCard.genre" aria-hidden="true" />
           <OrderRewardDetails v-if="inspectedCard.orderId" :order-id="inspectedCard.orderId" />
-          <ul v-else><li v-for="line in inspectedCard.lines" :key="line">{{ line }}</li></ul>
+          <ul v-else-if="!inspectedArtist"><li v-for="line in inspectedCard.lines" :key="line">{{ line }}</li></ul>
           <button
             v-for="choice in inspectedArtworkChoices" :key="choice.value" type="button" class="dialog-button" :disabled="locked"
             @click="chooseOnBoard(choice.value)">{{ choice.label }}</button>
@@ -941,7 +1027,7 @@ function chooseLocation(id: StartingLocationId) {
               </th></tr></thead>
               <tbody v-if="marketChoiceAction === 'claimReputationToken'">
                 <tr v-for="row in market.reputation" :key="row.id">
-                  <th scope="row" :title="row.label" :aria-label="row.label"><BoardIcon :name="row.icon" /></th>
+                  <th scope="row" class="market-row-genre" :title="row.label" :aria-label="row.label"><BoardIcon :name="row.icon" /></th>
                   <td v-for="cell in row.cells" :key="cell.column" class="market-cell">
                     <button
                       v-if="cell.id && (cell.assistant || cell.token)" type="button" class="market-piece"
@@ -958,7 +1044,9 @@ function chooseLocation(id: StartingLocationId) {
               </tbody>
               <tbody v-else>
                 <tr v-for="row in market.bids" :key="row.bid">
-                  <th scope="row" :aria-label="row.label"><span class="coin">{{ row.bid }}</span></th>
+                  <th scope="row" :aria-label="row.label">
+                    <span class="market-bid-cost"><BoardIcon name="resource-coins" />{{ row.bid }}</span>
+                  </th>
                   <td v-for="cell in row.cells" :key="cell.column" class="market-cell" :title="cell.assistant ?? cell.reward">
                     <button
                       v-if="cell.id && cell.icon" type="button" class="market-bid"
@@ -992,24 +1080,11 @@ function chooseLocation(id: StartingLocationId) {
               <span v-if="activeField?.id.endsWith('reward-visitor') && visitorById.get(value)" class="dialog-visitor-icon" :data-color="visitorById.get(value)!.type" aria-hidden="true"><BoardIcon :name="visitorIcons[visitorById.get(value)!.type]" /></span>
               <BoardIcon v-if="activeField?.id === 'leave-assistant'" name="assistant-meeple" class="dialog-assistant-icon" />
               <span v-if="ticketPreviewColors.has(value)" class="dialog-ticket-icon" :data-color="value" aria-hidden="true"><BoardIcon name="hire-ticket" /></span>
-              <span
-                v-if="closedArtistChoice && artistOptionById.get(value)" class="closed-artist-preview"
-                :data-category="artistOptionById.get(value)?.category">
-                <BoardIcon name="artist-portrait" />
-                <span class="closed-artist-preview__details">
-                  <small>{{ artistOptionById.get(value)?.genreLabel }} · {{ artistOptionById.get(value)?.categoryLabel }}</small>
-                  <b v-if="artistOptionById.get(value)?.initialFame">Стартовая известность {{ artistOptionById.get(value)?.initialFame }}</b>
-                  <b>Лайки на старте · {{ artistOptionById.get(value)?.initialPromotion }}</b>
-                  <b>Первая покупка · {{ coinLabel(artistOptionById.get(value)?.startingPurchaseCost ?? 0) }}</b>
-                  <b v-if="artistOptionById.get(value)?.openingBonus" class="closed-artist-preview__bonus">Бонус · <BoardIcon v-if="artistBonusIcon(artistOptionById.get(value)?.openingBonusReward)" :name="artistBonusIcon(artistOptionById.get(value)?.openingBonusReward)" /> {{ artistBonusText(artistOptionById.get(value)?.openingBonusReward, artistOptionById.get(value)!.openingBonus!.label) }}</b>
-                </span>
-                <span class="closed-artist-preview__progress">
-                  <span class="closed-artist-preview__progress-title">Рост известности · цена продажи</span>
-                  <span v-for="step in artistOptionById.get(value)?.fameProgression" :key="step.fame" class="closed-artist-preview__progress-step">
-                    <span>от {{ step.fame }}</span><strong>{{ step.saleValue }}</strong>
-                  </span>
-                </span>
-              </span>
+              <ArtistPreview
+                v-if="artistOptionById.has(value)"
+                :artist="artistOptionById.get(value)!"
+                class="closed-artist-preview"
+              />
               <ArtworkImage
                 v-if="purchaseOptions.has(value)" :artwork-id="purchaseOptions.get(value)!.id"
                 class="purchase-art" :data-genre="purchaseOptions.get(value)!.genre" aria-hidden="true" />
@@ -1055,36 +1130,6 @@ function chooseLocation(id: StartingLocationId) {
           </details>
         </div>
       </dialog>
-    <footer v-if="board && ownGallery" class="player-summary">
-      <div class="personal-title"><small>Моя галерея</small><strong>{{ viewer?.name }}</strong></div>
-      <div v-if="ownGallery.artworks.length" class="mini-works">
-        <ArtworkImage
-          v-for="work in ownGallery.artworks" :key="work.artworkId" :artwork-id="work.artworkId"
-          class="art artwork-tile" :data-genre="work.genre" :title="work.title">
-          <span class="artwork-tile-caption">
-            <span class="artwork-tile-author">{{ work.author }}</span>
-            <span v-if="work.categoryLabel" class="artwork-tile-category" :data-category="work.category">{{ work.categoryLabel }}</span>
-            <span class="artwork-tile-genre">{{ work.genreLabel }}</span>
-            <span class="artwork-tile-price">{{ work.price }}</span>
-          </span>
-        </ArtworkImage>
-      </div>
-      <div class="summary-chip"><small>Галерея</small>Работ: {{ ownGallery.artworks.length }} · Гостей: {{ ownGallery.visitors.length }}</div>
-      <div class="summary-chip"><small>Офис и заказы</small>Помощников: {{ board.assistants.assistantOfficeIds.length }} · Заказов: {{ activeOrderCount }}</div>
-      <div class="summary-chip"><small>Репутация и продажи</small>Жетонов: {{ reputationCount }} · Продаж: {{ board.soldArtworkIds.length }}</div>
-      <div v-if="hasTabletOptions" class="tablet-options" role="group" :aria-label="activeField?.label">
-        <button v-for="option in tabletOptions" :key="option.value" type="button" data-playable="true" :data-tablet-choice="option.value" @click="chooseOnBoard(option.value)">
-          {{ option.label }}
-        </button>
-      </div>
-      <button
-        type="button" class="tablet-toggle" aria-haspopup="dialog" aria-controls="player-tablet"
-        :aria-expanded="ownTabletOpen" :data-playable="hasTabletOptions" @click="openTablet()">
-        <BoardIcon name="gallery" />
-        <span>Развернуть планшет</span>
-        <span class="tablet-toggle-arrow" aria-hidden="true">↑</span>
-      </button>
-    </footer>
     <dialog
       id="player-tablet" ref="tablet" class="game-dialog player-tablet" :data-seat="viewedPlayerSeat"
       aria-labelledby="player-tablet-title" @click.self="dismissTablet" @close="tabletOpen = false">

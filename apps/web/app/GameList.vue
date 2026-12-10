@@ -164,7 +164,7 @@ const joinGame = async (game: CardRoom) => {
             <label :for="card.passwordInputId">Пароль комнаты</label>
             <input :id="card.passwordInputId" v-model="passwords[card.game.id]" type="password" autocomplete="off">
           </div>
-          <button type="submit" :disabled="card.isJoinDisabled">
+          <button class="account-button--primary" type="submit" :disabled="card.isJoinDisabled">
             {{ card.joinLabel }}
           </button>
         </form>

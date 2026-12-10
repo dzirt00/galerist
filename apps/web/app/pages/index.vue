@@ -195,7 +195,7 @@ onUnmounted(() => { restoreRequest++ })
 
 <template>
   <div class="account-shell">
-    <header v-if="showAccountScene" class="account-topbar" :class="{'account-topbar--guest': isGuest}">
+    <header v-if="showAccountScene" class="account-topbar">
       <div class="account-brand">
         <span class="account-brand__mark" aria-hidden="true"><span>Г</span></span>
         <strong>Галерист</strong>
@@ -213,27 +213,29 @@ onUnmounted(() => { restoreRequest++ })
       </button>
     </header>
 
-    <main v-if="showAccountScene" class="account-scene">
-      <div v-if="isGuest" class="account-card account-card--auth">
-        <div v-if="isCheckingProfile" class="account-state">
-          <h1>Личный кабинет</h1>
-          <p role="status"><span class="account-spinner" aria-hidden="true" /> Загружаем профиль…</p>
+    <main v-if="showAccountScene" class="account-scene" :class="{'account-scene--guest': isGuest}">
+      <div v-if="isGuest" class="account-welcome">
+        <div class="account-welcome__image" aria-hidden="true" />
+        <div class="account-card account-card--auth">
+          <div v-if="isCheckingProfile" class="account-state">
+            <h1>Личный кабинет</h1>
+            <p role="status"><span class="account-spinner" aria-hidden="true" /> Загружаем профиль…</p>
+          </div>
+          <div v-else-if="hasProfileError" class="account-state">
+            <h1>Не удалось открыть кабинет</h1>
+            <p role="status">{{ statusMessage }}</p>
+            <button class="account-button--primary" type="button" @click="loadProfile">Повторить загрузку</button>
+          </div>
+          <template v-else>
+            <p v-if="statusMessage" class="account-auth-message" role="status">{{ statusMessage }}</p>
+            <SignInForm v-if="showSignIn" @signed-in="loadProfile" />
+          </template>
         </div>
-        <div v-else-if="hasProfileError" class="account-state">
-          <h1>Не удалось открыть кабинет</h1>
-          <p role="status">{{ statusMessage }}</p>
-          <button class="account-button--primary" type="button" @click="loadProfile">Повторить загрузку</button>
-        </div>
-        <template v-else>
-          <p v-if="statusMessage" class="account-auth-message" role="status">{{ statusMessage }}</p>
-          <SignInForm v-if="showSignIn" @signed-in="loadProfile" />
-        </template>
       </div>
       <div v-else-if="profile" class="account-card">
         <p v-if="lobbyMessage" class="account-notice" role="status">{{ lobbyMessage }}</p>
         <p v-if="statusMessage" class="account-notice" role="status">{{ statusMessage }}</p>
-        <header v-if="showLobbyListActions" class="account-card__intro">
-          <p class="account-kicker">Личный кабинет</p>
+        <header v-if="showLobbyListActions" class="account-card__intro account-rooms-intro">
           <h1>Игровые комнаты</h1>
           <button v-if="showCreateButton" class="account-button account-button--primary" type="button" @click="openCreateForm">
             Создать комнату
@@ -285,5 +287,3 @@ onUnmounted(() => { restoreRequest++ })
     </template>
   </div>
 </template>
-
-<style src="../assets/account.css"></style>

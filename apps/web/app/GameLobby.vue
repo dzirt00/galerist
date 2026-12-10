@@ -516,13 +516,13 @@ const editChangeSeatCount = async () => {
       <p class="account-kicker">Игровое лобби</p>
       <h1>Вы в комнате {{ nameCreatorRoom }}</h1>
     </header>
-    <section class="account-room__meta account-lobby__facts" aria-label="Сведения о комнате">
-      <p><BoardIcon name="seats" />Всего мест: <strong>{{ joinedGame.seat_count }}</strong></p>
-      <p><BoardIcon name="visitor" />Занято: <strong>{{ joinedGame.occupiedSeatCount }}</strong></p>
-      <p><BoardIcon name="gallery" />Свободно: <strong>{{ freeSeatCount }}</strong></p>
-      <p><BoardIcon name="clock" />Количество минут на ход игрока {{ joinedGame.turnDurationMinutes }}</p>
-      <p><BoardIcon name="lock" />Пароль: {{ passwordLabel }}</p>
-    </section>
+    <ul class="account-room__meta account-lobby__facts" aria-label="Сведения о комнате" role="list">
+      <li><BoardIcon name="seats" /><span>Всего мест: <strong>{{ joinedGame.seat_count }}</strong></span></li>
+      <li><BoardIcon name="visitor" /><span>Занято: <strong>{{ joinedGame.occupiedSeatCount }}</strong></span></li>
+      <li><BoardIcon name="gallery" /><span>Свободно: <strong>{{ freeSeatCount }}</strong></span></li>
+      <li><BoardIcon name="clock" /><span>Количество минут на ход игрока {{ joinedGame.turnDurationMinutes }}</span></li>
+      <li><BoardIcon name="lock" /><span>Пароль: {{ passwordLabel }}</span></li>
+    </ul>
 
     <section class="account-lobby__section" aria-label="Действия участника">
       <h2>Участники</h2>

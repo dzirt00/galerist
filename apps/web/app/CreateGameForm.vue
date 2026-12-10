@@ -156,10 +156,12 @@ const createGame = async () => {
       </button>
     </form>
   </div>
-  <p>{{ message }}</p>
-  <button v-if="ownLobbyId" type="button" :disabled="isSubmitDisabled" @click="returnToOwnLobby">
-    {{ returnLabel }}
-  </button>
+  <p v-if="message" class="account-notice" role="status">{{ message }}</p>
+  <div class="account-actions">
+    <button v-if="ownLobbyId" type="button" :disabled="isSubmitDisabled" @click="returnToOwnLobby">
+      {{ returnLabel }}
+    </button>
+    <button type="button" :disabled="isCancelDisabled" @click="cancelCreate()">Отмена</button>
+  </div>
   <p v-if="returnMessage" role="alert">{{ returnMessage }}</p>
-  <button type="button" :disabled="isCancelDisabled" @click="cancelCreate()">Отмена</button>
 </template>

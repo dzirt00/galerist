@@ -121,13 +121,18 @@ const orderRewards: Readonly<Record<string, string>> = {
   'ORDER-ACTION': 'Новый заказ',
   'HIRE-FREE': 'Бесплатный наём',
 }
+export const orderGenreIcons = {D: 'order-digital', P: 'order-photo', S: 'order-sculpture', A: 'order-painting'} as const
+export const orderRewardIcons: Readonly<Record<string, string>> = {
+  COINS: 'order-coins', INFLUENCE: 'order-influence', 'ORDER-ACTION': 'order-action',
+  'HIRE-FREE': 'order-hire', 'VISITOR-BR': 'order-visitors', 'VISITOR-BAG': 'order-visitors',
+}
 
 export function orderCardDisplay(id: string) {
   const order = catalog.orders.find(item => item.id === id)
   if (!order) return undefined
   const rewardLabel = orderRewards[order.reward] ?? rewardText[order.reward] ?? 'Награда'
   const genreLabel = artworkGenreLabels[order.genre]
-  return {...order, genreLabel, label: `${genreLabel} · ${rewardLabel}`}
+  return {...order, genreLabel, rewardLabel, label: `${genreLabel} · ${rewardLabel}`}
 }
 
 export function orderLabel(id: string) {

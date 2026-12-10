@@ -9,6 +9,7 @@ type Preview = ReturnType<ReturnType<typeof turnChoices>['artworkPurchasePreview
 const props = defineProps<{preview: Preview}>()
 const colors = ['W', 'B', 'R'] as const
 const price = computed(() => `${coinLabel(props.preview.cost)}${props.preview.purchaseType === 'contract' ? ' по контракту' : ''}`)
+const salePrice = computed(() => coinLabel(props.preview.saleValue))
 const gainedTickets = computed(() => colors.flatMap(color => {
   const count = props.preview.tickets?.[color] ?? 0
   return count ? [{color, label: ticketColors[color], count}] : []
@@ -48,6 +49,7 @@ const fame = computed(() => {
       <span v-else>Нет посетителей</span>
     </span>
     <span><strong>Известность</strong><span>{{ fame }}</span></span>
+    <span><strong>Цена продажи</strong><span>{{ salePrice }}</span></span>
   </span>
 </template>
 

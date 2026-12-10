@@ -2,7 +2,7 @@
 import {computed} from 'vue'
 import {setupComponentCatalog as catalog} from '@galerist/game-engine'
 import BoardIcon from './BoardIcon.vue'
-import {artworkGenreLabels, galleryIncomeText, rewardIcons, rewardText} from './utils/game-labels'
+import {artworkGenreLabels, galleryIncomeText, orderGenreIcons, orderRewardIcons, rewardIcons, rewardText} from './utils/game-labels'
 
 const props = defineProps<{
   orderId: string
@@ -12,14 +12,9 @@ const props = defineProps<{
   compact?: boolean
 }>()
 const {coins, influence} = galleryIncomeText
-const genreIcons = {D: 'order-digital', P: 'order-photo', S: 'order-sculpture', A: 'order-painting'} as const
-const orderRewardIcons: Readonly<Record<string, string>> = {
-  COINS: 'order-coins', INFLUENCE: 'order-influence', 'ORDER-ACTION': 'order-action',
-  'HIRE-FREE': 'order-hire', 'VISITOR-BR': 'order-visitors', 'VISITOR-BAG': 'order-visitors',
-}
 const order = computed(() => catalog.orders.find(item => item.id === props.orderId))
 const genre = computed(() => order.value && {
-  icon: genreIcons[order.value.genre],
+  icon: orderGenreIcons[order.value.genre],
   label: artworkGenreLabels[order.value.genre],
 })
 const explanations: Record<string, string> = {

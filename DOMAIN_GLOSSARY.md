@@ -21,6 +21,7 @@
 | `determineAuctionOrder` | Положительные ставки, затем ставки колонок 3/2/1, затем круг от firstPlayerId. |
 | `calculateGoalCardCoins` | Максимальная выплата карты целей при запрете повторного использования работ; у дилера оплачивается каждый полный набор. |
 | `MarketLeadershipScored`, `ReputationTokensScored`, `ExhibitionScored`, `AuctionResolved`, `ExceptionalArtworkAwarded`, `CuratorCardScored`, `DealerCardScored` | Публичные события последовательных этапов SCORE-002–005. |
+| `calculateMarketLeadership` | Общий расчёт мест и выплат за лидерство на международном рынке по SCORE-002. Принимает игроков и публичные размещения помощников. |
 | `visitorBagEmptyReached` / `twoSuperstarsReached` | Сохраняемые однократные индикаторы пустого мешочка и минимум двух суперзвёзд. |
 | `resolveStartingReputation` / `StartingReputationRequest` | Разрешение активированного стартового жетона перед выдворением и завершением хода: boardCellId, visitorId и choices награды. |
 | `ReputationTokenRemoved` | Стартовый жетон удалён, поскольку легальная клетка получения недоступна. |

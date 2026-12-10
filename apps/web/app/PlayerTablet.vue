@@ -205,7 +205,7 @@ function chooseReputation(cell: typeof reputation.value[number]) {
       <div class="tablet-reputation-grid">
         <component
           :is="cell.tag" v-for="cell in reputation" :key="cell.id" :type="cell.buttonType" :data-playable="cell.playable"
-          :title="cell.rewardLabel" :aria-label="cell.choice?.label" :aria-expanded="cell.expanded"
+          :title="cell.rewardLabel" :aria-label="cell.choice?.label" :aria-expanded="cell.expanded" :data-value="cell.choice?.value"
           class="tablet-cell reputation-cell" @click="chooseReputation(cell)">
           <span class="tablet-medallion reputation-medallion" :data-reward="cell.reward">
             <BoardIcon :name="cell.icon" />

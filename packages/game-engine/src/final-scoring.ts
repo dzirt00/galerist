@@ -1,4 +1,4 @@
-import { setupComponentCatalog, type ArtworkGenre } from './component-catalog.js'
+import { marketColumns, setupComponentCatalog, type ArtworkGenre, type MarketColumn } from './component-catalog.js'
 import { freezeTransition, type GameEvent, type GameTransition } from './game-events.js'
 import type { AuctionAward, FinalScoringGameState, GameState, PlayerId } from './types.js'
 import type { GoalCardDefinition } from './goal-card-catalog.js'
@@ -27,6 +27,30 @@ function columnOf(cellId: string): number {
   const cell = [...setupComponentCatalog.marketBidCells, ...setupComponentCatalog.marketReputationCells].find(item => item.id === cellId)
   if (!cell) throw new Error('Unknown market cell')
   return cell.column
+}
+
+/** Рассчитывает места и выплаты SCORE-002 для финального подсчёта и предпросмотра. */
+export function calculateMarketLeadership(
+  players: readonly { readonly id: PlayerId }[],
+  marketAssistants: readonly { readonly cellId: string; readonly playerId: PlayerId }[],
+) {
+  const prizes = { 1: [6, 3, 1], 2: [10, 6, 3], 3: [15, 10, 6] } as const
+  const placements = marketAssistants.map(item => ({ ...item, column: columnOf(item.cellId) }))
+  const standings: { column: MarketColumn; playerId: PlayerId; place: number; coinsAwarded: number }[] = []
+  for (const column of [1, 2, 3] as const) {
+    if (!marketColumns[column].playerCounts.some(count => count === players.length)) continue
+    const ranked = players.map(({ id }) => ({ id, count: placements
+      .filter(item => item.playerId === id && item.column === column).length }))
+      .filter(item => item.count > 0).sort((left, right) => right.count - left.count)
+    for (let index = 0; index < ranked.length;) {
+      const tied = ranked.filter(item => item.count === ranked[index]!.count)
+      const prizeTotal = tied.reduce((sum, _, offset) => sum + (prizes[column][index + offset] ?? 0), 0)
+      const coinsAwarded = Math.floor(prizeTotal / tied.length)
+      for (const { id } of tied) standings.push({ column, playerId: id, place: index + 1, coinsAwarded })
+      index += tied.length
+    }
+  }
+  return standings
 }
 
 /**
@@ -184,20 +208,9 @@ export function advanceFinalScoring(state: GameState, choice?: Readonly<AuctionA
   }
   switch (state.finalScoringStage) {
     case 'market_leadership': {
-      const prizes = { 1: [6, 3, 1], 2: [10, 6, 3], 3: [15, 10, 6] } as const
-      for (const column of [1, 2, 3] as const) {
-        if (column === 2 && state.config.playerCount === 2) continue
-        const ranked = state.players.map(player => ({ id: player.id, count: state.internationalMarket.marketAssistants
-          .filter(item => item.playerId === player.id && columnOf(item.cellId) === column).length }))
-          .filter(item => item.count > 0).sort((left, right) => right.count - left.count)
-        for (let place = 0; place < ranked.length;) {
-          const tied = ranked.filter(item => item.count === ranked[place]!.count)
-          // Связанные игроки делят суммы всех занимаемых мест; за четвёртое место выплата равна нулю.
-          const coins = Math.floor(tied.reduce((sum, _, index) => sum + (prizes[column][place + index] ?? 0), 0) / tied.length)
-          for (const item of tied) { award(item.id, coins); events.push({ type: 'MarketLeadershipScored', column, playerId: item.id, coinsAwarded: coins }) }
-          // После группы пропускаем сразу все спорные места, а не только одно.
-          place += tied.length
-        }
+      for (const {column, playerId, coinsAwarded} of calculateMarketLeadership(state.players, state.internationalMarket.marketAssistants)) {
+        award(playerId, coinsAwarded)
+        events.push({ type: 'MarketLeadershipScored', column, playerId, coinsAwarded })
       }
       next = { ...next, finalScoringStage: 'reputation' }; break
     }

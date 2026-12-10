@@ -5,6 +5,9 @@ import BoardIcon from './BoardIcon.vue'
 export interface ChoiceOption {
   value: string
   label: string
+  description?: string
+  influencePayment?: {remainingInfluence: number, coins: number}
+  famePayment?: {remainingInfluence: number, outcome: string}
 }
 
 export interface ChoiceField {
@@ -22,7 +25,8 @@ const options = computed(() => props.field.options
   .filter(option => !props.boardChoices?.includes(option.value))
   .map(option => ({...option, assistantIcons: props.field.id === 'count'
     ? Array.from({length: Number(option.value)}, (_, index) => index)
-    : []})))
+    : [], accessibleLabel: ticketOnly.value || plazaVisitorChoice.value || option.influencePayment || option.famePayment
+    ? option.label : undefined})))
 const hasBoardChoices = computed(() => Boolean(props.boardChoices?.length))
 const hasOptions = computed(() => Boolean(props.field.options.length))
 const canSkip = computed(() => !props.field.required)
@@ -38,9 +42,19 @@ const assistantCountChoice = computed(() => props.field.id === 'count')
     <p v-if="field.description">{{ field.description }}</p>
     <p v-if="hasBoardChoices">Нажмите на подсвеченный элемент поля.</p>
     <p v-if="!hasOptions">Сейчас нет доступных вариантов.</p>
-    <button v-for="option in options" :key="option.value" type="button" class="dialog-button turn-choice-option" :data-value="option.value" :aria-label="ticketOnly || plazaVisitorChoice ? option.label : undefined" @click="emit('change', field.id, option.value)">
+    <button v-for="option in options" :key="option.value" type="button" class="dialog-button turn-choice-option" :data-value="option.value" :aria-label="option.accessibleLabel" :aria-description="option.accessibleLabel ? option.description : undefined" @click="emit('change', field.id, option.value)">
       <span v-if="assistantCountChoice" class="turn-choice-assistants" aria-hidden="true"><BoardIcon v-for="icon in option.assistantIcons" :key="icon" name="assistant-meeple" /></span>
-      <slot name="option-preview" :value="option.value" /><span v-if="!ticketOnly && !plazaVisitorChoice">{{ option.label }}</span>
+      <slot name="option-preview" :value="option.value" />
+      <span v-if="option.influencePayment" class="influence-payment" aria-hidden="true">
+        <span>{{ option.influencePayment.remainingInfluence }}<BoardIcon name="resource-influence" /></span> ·
+        <span>+{{ option.influencePayment.coins }}<BoardIcon name="resource-coins" /></span>
+      </span>
+      <span v-else-if="option.famePayment" class="influence-payment" aria-hidden="true">
+        <span>{{ option.famePayment.remainingInfluence }}<BoardIcon name="resource-influence" /></span> ·
+        <span>{{ option.famePayment.outcome }}</span>
+      </span>
+      <span v-else-if="!ticketOnly && !plazaVisitorChoice">{{ option.label }}</span>
+      <small v-if="option.description" class="turn-choice-description">{{ option.description }}</small>
     </button>
     <button v-if="canSkip" type="button" class="dialog-button" data-value="" @click="emit('change', field.id, '')">{{ skipLabel }}</button>
   </fieldset>
@@ -51,6 +65,10 @@ const assistantCountChoice = computed(() => props.field.id === 'count')
 .turn-choice legend {font-weight:600;padding:0 0 5px}
 .turn-choice p {margin:0}
 .turn-choice button {text-align:left}
+.turn-choice-description {display:block}
+.influence-payment,.influence-payment > span {display:inline-flex;align-items:center;gap:4px}
+.influence-payment {gap:12px;flex-wrap:wrap}
+.influence-payment .board-icon {width:18px;height:18px}
 .turn-choice[data-assistant-count="true"] {grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}
 .turn-choice[data-assistant-count="true"] legend,.turn-choice[data-assistant-count="true"] > p {grid-column:1/-1}
 .turn-choice[data-assistant-count="true"] .turn-choice-option {display:grid;justify-items:center;align-content:center;gap:8px;min-height:108px;padding:12px;border:2px solid #a9895e;border-radius:10px;background:#fff4df;box-shadow:inset 0 0 0 2px #fffaf0,0 3px 6px #4e39183b;text-align:center;font-weight:700}

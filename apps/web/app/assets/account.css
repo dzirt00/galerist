@@ -1,129 +1,177 @@
 .account-shell {
-  --account-text: #34443a;
-  --account-muted: #4b5e52;
-  --account-green: #315c51;
-  --account-forest: #244b43;
-  --account-cream: #f0ecdf;
-  --account-sage: #d7e0d1;
-  --account-rule: #9baa99;
-  --account-display: Georgia, serif;
-  min-height: 100dvh;
-  color: var(--account-text);
-  background: #dbe0cf;
-  font: 15px/1.5 system-ui, sans-serif;
+  --museum-ink: #30221f;
+  --museum-muted: #674f46;
+  --museum-wine: #542332;
+  --museum-deep: #331720;
+  --museum-paper: #fbf6ed;
+  --museum-ground: #eee3d2;
+  --museum-panel: #f3eadc;
+  --museum-line: #cbb8a1;
+  --museum-gold: #ad8050;
+  --museum-display: Georgia, "Times New Roman", serif;
 }
 
+.account-shell { min-height: 100dvh; }
 body:has(.account-shell) { margin: 0; }
+
 @media (min-width: 951px) {
   .account-shell:has(.game-table) { height: 100dvh; display: flex; flex-direction: column; }
 }
-.account-shell :where(*, *::before, *::after) { box-sizing: border-box; }
+
+.account-game-message {
+  margin: 12px;
+  padding: 10px 14px;
+  border: 1px solid #9baa99;
+  border-radius: 9px;
+  background: #d7e0d1;
+  color: #34443a;
+  font: 15px/1.5 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+.account-shell:has(.game-table) { background: #dbe0cf; }
+
+.account-topbar,
+.account-scene {
+  color: var(--museum-ink);
+  font: 15px/1.5 system-ui, sans-serif;
+}
+
+.account-topbar :where(*),
+.account-scene :where(*, *::before, *::after) { box-sizing: border-box; }
 
 .account-topbar {
-  position: relative;
-  z-index: 1;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: clamp(12px, 3vw, 36px);
-  min-height: 74px;
-  padding: 12px clamp(16px, 4vw, 56px);
-  border-bottom: 1px solid #87978b;
-  background: var(--account-forest);
-  color: #fff4dc;
-  box-shadow: 0 6px 26px #0005;
+  gap: 12px clamp(16px, 3vw, 36px);
+  min-height: 76px;
+  padding: 14px max(24px, calc((100% - 1200px) / 2));
+  border-bottom: 3px double var(--museum-gold);
+  background: var(--museum-deep);
+  color: var(--museum-paper);
 }
-.account-topbar--guest { grid-template-columns: minmax(0, 1fr); }
 
-.account-brand, .account-profile { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.account-brand strong { font: 700 22px/1 var(--account-display); letter-spacing: .07em; text-transform: uppercase; }
+.account-brand,
+.account-profile { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.account-brand { flex: 1 1 auto; flex-wrap: wrap; }
+.account-brand strong { font: 400 1.65rem/1 var(--museum-display); }
 .account-brand__mark {
   display: grid;
   place-items: center;
-  flex: 0 0 38px;
-  height: 38px;
-  border: 1px solid #dfcfab;
-  border-radius: 50%;
-  color: #f2e4c4;
-  font: 700 21px/1 var(--account-display);
+  width: 36px;
+  height: 39px;
+  border: 3px double #d0a873;
+  color: #f4d9af;
+  font: 1.3rem/1 var(--museum-display);
 }
-.account-profile { justify-self: end; }
+.account-rules {
+  margin-left: clamp(4px, 2vw, 24px);
+  color: #f2dbc0;
+  text-underline-offset: .26em;
+}
 .account-profile__avatar {
   display: grid;
   place-items: center;
-  flex: 0 0 36px;
+  width: 36px;
   height: 36px;
+  flex: none;
+  border: 1px solid #d0a873;
   border-radius: 50%;
-  background: #b2c2ae;
-  color: var(--account-forest);
-  font-weight: 750;
+  color: #f4d9af;
+  font: 1.15rem/1 var(--museum-display);
 }
-.account-profile__name { display: grid; min-width: 0; overflow-wrap: anywhere; }
-.account-profile__name span { color: #d7e0d1; font-size: .75rem; }
-.account-profile__name strong { font-size: .95rem; }
+.account-profile__name { display: grid; overflow-wrap: anywhere; }
+.account-profile__name span { color: #dbc0b4; font-size: .75rem; }
 
 .account-scene {
   display: grid;
   justify-items: center;
   align-content: start;
-  min-height: calc(100dvh - 74px);
-  padding: clamp(24px, 7vh, 85px) clamp(12px, 4vw, 48px) 48px;
-  background:
-    radial-gradient(ellipse at 50% 20%, #d7e0d110, #182f2792 88%),
-    linear-gradient(#34443a44, #203b32bb),
-    url("../../../../design/prototype-v1/museum-quarter-background.png") center 42% / cover fixed;
+  min-height: calc(100dvh - 76px);
+  padding: clamp(24px, 6vw, 72px) clamp(16px, 4vw, 48px);
+  background: radial-gradient(ellipse at top, var(--museum-paper), var(--museum-ground) 85%);
+}
+.account-scene--guest { align-content: center; }
+
+.account-welcome {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  width: min(100%, 1120px);
+  min-height: clamp(480px, 66vh, 640px);
+  border: 1px solid var(--museum-line);
+  background: var(--museum-paper);
+  box-shadow: 0 24px 60px #48261c24;
+}
+.account-welcome__image {
+  position: relative;
+  background: var(--museum-deep) url("./museum-enfilade.jpg") center / cover no-repeat;
+}
+.account-welcome__image::after {
+  position: absolute;
+  inset: 14px;
+  border: 1px solid #f4d9af8c;
+  content: "";
 }
 
 .account-card {
-  width: min(100%, 760px);
+  width: min(100%, 1040px);
   min-width: 0;
-  padding: clamp(20px, 5vw, 46px);
-  border: 1px solid var(--account-rule);
-  border-radius: 24px;
-  background: var(--account-cream);
-  box-shadow: 0 24px 80px #14282099;
+  padding: clamp(20px, 4.5vw, 56px);
+  border: 1px solid var(--museum-line);
+  background: var(--museum-paper);
+  box-shadow: 0 20px 55px #48261c12;
 }
-.account-card__intro { display: grid; justify-items: center; gap: 14px; margin: 0 0 26px; text-align: center; }
+.account-card--auth {
+  align-self: center;
+  width: 100%;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.account-card__intro { display: grid; justify-items: start; gap: 12px; margin: 0 0 24px; }
+.account-rooms-intro {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 20px;
+}
 .account-kicker {
   margin: 0;
-  color: var(--account-green);
+  color: var(--museum-wine);
   font-size: .75rem;
-  font-weight: 800;
-  letter-spacing: .16em;
+  font-weight: 750;
+  letter-spacing: .14em;
   text-transform: uppercase;
 }
 .account-card h1 {
   margin: 0;
-  font: 700 clamp(2.15rem, 6vw, 3.5rem)/1.07 var(--account-display);
+  color: var(--museum-deep);
+  font: 400 clamp(2.4rem, 5vw, 4rem)/1.02 var(--museum-display);
+  letter-spacing: -.025em;
   overflow-wrap: anywhere;
 }
-.account-card h2 { margin: 0; font: 700 1.4rem/1.2 var(--account-display); }
-.account-card h3 { margin: 0; font: 700 1.2rem/1.2 var(--account-display); overflow-wrap: anywhere; }
-.account-card--auth { width: min(100%, 495px); }
-.account-card--auth h1, .account-state h1 { font-size: clamp(1.9rem, 5vw, 2.75rem); }
-.account-state { display: grid; justify-items: center; gap: 16px; text-align: center; }
-.account-state p { margin: 0; color: var(--account-muted); overflow-wrap: anywhere; }
-.account-auth-form { display: grid; gap: 16px; }
-.account-shell .account-auth-switch { justify-self: center; min-height: 36px; border-color: transparent; background: transparent; }
-.account-auth-message, .account-game-message {
-  margin: 0;
-  padding: 10px 14px;
-  border: 1px solid var(--account-rule);
-  border-radius: 9px;
-  background: var(--account-sage);
+.account-card--auth h1, .account-state h1 { font-size: clamp(2rem, 4vw, 3.35rem); }
+.account-card h2 { margin: 0; font: 400 clamp(1.45rem, 3vw, 1.95rem)/1.15 var(--museum-display); }
+.account-card h3 { margin: 0; font: 400 1.35rem/1.2 var(--museum-display); overflow-wrap: anywhere; }
+.account-state { display: grid; justify-items: start; gap: 16px; }
+.account-state p { margin: 0; color: var(--museum-muted); overflow-wrap: anywhere; }
+.account-auth-form { display: grid; gap: 18px; }
+.account-auth-message {
+  margin: 16px 0 0;
+  padding: 12px;
+  border-left: 2px solid var(--museum-gold);
+  background: var(--museum-panel);
   overflow-wrap: anywhere;
 }
-.account-card--auth > .account-auth-message:first-child { margin-bottom: 20px; }
-.account-auth-form + .account-auth-message { margin-top: 16px; }
-.account-game-message { margin: 12px; }
+.account-card--auth > .account-auth-message:first-child { margin: 0 0 20px; }
+
 .account-spinner {
   display: inline-block;
   width: 15px;
   height: 15px;
   margin-right: 5px;
   vertical-align: -.16em;
-  border: 2px solid #aebca8;
-  border-top-color: var(--account-forest);
+  border: 2px solid var(--museum-line);
+  border-top-color: var(--museum-wine);
   border-radius: 50%;
   animation: account-spin 800ms linear infinite;
 }
@@ -131,136 +179,135 @@ body:has(.account-shell) { margin: 0; }
 @media (prefers-reduced-motion: reduce) { .account-spinner { animation: none; } }
 
 .account-shell :where(.account-button, .account-card button) {
-  min-height: 40px;
-  padding: 7px 14px;
-  border: 1px solid #87978b;
-  border-radius: 9px;
-  background: #f7f2e6;
-  color: var(--account-text);
+  min-height: 42px;
+  padding: 8px 16px;
+  border: 1px solid var(--museum-line);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--museum-wine);
   font: inherit;
   font-weight: 650;
   cursor: pointer;
 }
 .account-shell :where(.account-button, .account-card button):hover:not(:disabled) {
-  border-color: var(--account-green);
-  background-color: var(--account-sage);
+  border-color: var(--museum-wine);
+  background-color: var(--museum-panel);
 }
-.account-shell .account-signout {
-  border-color: #93aa9c;
-  background: #fff4dc0b;
-  color: #fff4dc;
-}
-.account-shell .account-signout:hover:not(:disabled) { background: #fff4dc24; border-color: #ede3c9; }
+.account-shell .account-signout { border-color: #9f7a75; color: var(--museum-paper); }
+.account-shell .account-signout:hover:not(:disabled) { border-color: #d0a873; background: var(--museum-wine); }
 .account-shell .account-button--primary {
   min-height: 46px;
-  padding: 9px 22px;
-  border-color: var(--account-forest);
-  background: linear-gradient(170deg, #406d60, var(--account-forest));
-  color: #fff6e2;
-  font: inherit;
-  font-weight: 800;
-  box-shadow: 0 5px 15px #244b4338;
+  padding-inline: 22px;
+  border-color: var(--museum-wine);
+  background: var(--museum-wine);
+  color: var(--museum-paper);
 }
-.account-shell .account-button--primary:hover:not(:disabled) { background: #245649; }
-.account-shell :where(.account-button, .account-card button):disabled { opacity: .6; cursor: default; }
+.account-shell .account-button--primary:hover:not(:disabled) { background: var(--museum-deep); }
+.account-shell :where(.account-button, .account-card button):disabled { opacity: .58; cursor: default; }
 .account-shell :where(.account-button, .account-card button, .account-card input, .account-card select):focus-visible {
-  outline: 2px solid #81593d;
+  outline: 2px solid var(--museum-wine);
   outline-offset: 3px;
 }
-.account-topbar .account-signout:focus-visible { outline-color: #fff4dc; }
+.account-shell .account-topbar :where(.account-rules, .account-signout):focus-visible {
+  outline: 2px solid #f4d9af;
+  outline-offset: 3px;
+}
 
-.account-rooms, .account-create, .account-lobby__section { display: grid; gap: 12px; }
-.account-rooms, .account-lobby__section { padding-top: 20px; border-top: 1px solid var(--account-rule); }
+.account-rooms, .account-create, .account-lobby__section { display: grid; gap: 16px; }
+.account-rooms, .account-lobby__section { padding-top: 20px; border-top: 1px solid var(--museum-line); }
 .account-create {
-  margin-bottom: 22px;
-  padding: 16px;
-  border: 1px solid var(--account-rule);
-  border-radius: 14px;
-  background: #e5e9d8;
+  margin-bottom: 26px;
+  padding: clamp(16px, 3vw, 26px);
+  border: 1px solid var(--museum-line);
+  background: var(--museum-panel);
 }
 .account-list-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
-.account-field { display: grid; gap: 5px; min-width: 0; }
-.account-field label { color: var(--account-muted); font-size: .875rem; }
+.account-rooms > .account-field { width: min(100%, 29rem); }
+.account-field { display: grid; gap: 6px; min-width: 0; }
+.account-field label { color: var(--museum-muted); font-size: .875rem; font-weight: 650; }
 .account-field :where(input, select) {
   width: 100%;
   min-width: 0;
-  min-height: 42px;
-  padding: 8px 11px;
-  border: 1px solid #87978b;
-  border-radius: 9px;
-  background: #fffaf0;
-  color: var(--account-text);
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid #a68d76;
+  border-radius: 2px;
+  background: #fffaf3;
+  color: var(--museum-ink);
   font: inherit;
 }
-.account-field input::placeholder { color: #64746a; }
-.account-settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 12px; align-items: end; }
-.account-settings button { justify-self: start; }
+.account-field input::placeholder { color: var(--museum-muted); }
+.account-settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 14px;
+  align-items: end;
+}
+.account-settings button, .account-rooms > button { justify-self: start; }
 
 .account-rooms p, .account-lobby p, .account-card .account-notice { margin: 0; }
-.account-card .account-notice + :not(.account-notice) { margin-top: 12px; }
-.account-notice, .account-room__full { color: var(--account-muted); }
-.account-card [role="alert"] { color: #8a4131; }
+.account-card > .account-notice { margin-bottom: 16px; }
+.account-notice, .account-room__full { color: var(--museum-muted); }
+.account-card [role="alert"] { color: #902c40; overflow-wrap: anywhere; }
 .account-rooms .account-empty {
-  padding: 20px 14px;
-  border: 1px dashed var(--account-rule);
-  border-radius: 12px;
-  color: var(--account-muted);
+  padding: 28px 16px;
+  border: 1px dashed var(--museum-line);
+  background: var(--museum-panel);
+  color: var(--museum-muted);
   text-align: center;
 }
-.account-room-list, .account-lobby, .account-roster { display: grid; gap: 9px; }
-.account-lobby { gap: 17px; }
-.account-lobby .account-card__intro { margin-bottom: 6px; }
+.account-room-list, .account-roster { display: grid; gap: 10px; }
+.account-lobby { display: grid; gap: 22px; }
+.account-lobby .account-card__intro { margin-bottom: 0; }
 .account-room, .account-roster__row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 12px;
+  gap: 14px;
   align-items: center;
-  padding: 13px;
-  border: 1px solid #aebca8;
-  border-radius: 12px;
-  background: var(--account-sage);
+  padding: clamp(12px, 2vw, 20px);
+  border: 1px solid var(--museum-line);
+  background: var(--museum-panel);
 }
+.account-room { border-left: 3px solid var(--museum-gold); }
 .account-room__details, .account-room__join { display: grid; gap: 8px; }
-.account-room__join { min-width: 0; width: min(190px, 38vw); }
-.account-room__meta { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--account-muted); font-size: .85rem; }
-.account-lobby__facts { justify-content: center; text-align: center; }
+.account-room__join { width: min(190px, 34vw); }
+.account-room__meta { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--museum-muted); font-size: .875rem; }
 .account-lobby__facts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr));
   gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
-.account-lobby__facts p {
-  display: flex;
+.account-lobby__facts li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: 8px;
-  min-width: 0;
-  padding: 9px;
-  border: 1px solid #b39a79;
-  border-radius: 9px;
-  background: #fff4df;
-  color: #382a20;
-  text-align: left;
-  box-shadow: 0 2px 4px #4e39182c;
+  padding: 12px;
+  border: 1px solid var(--museum-line);
+  background: var(--museum-panel);
 }
-.account-lobby__facts .board-icon { width: 25px; height: 25px; flex: none; color: #31574b; }
-.account-lobby__facts strong { font-size: 1.05rem; }
+.account-lobby__facts .board-icon { width: 24px; height: 24px; color: var(--museum-wine); }
+.account-lobby__facts strong { color: var(--museum-ink); }
 .account-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .account-roster__row { grid-template-columns: minmax(0, 1fr) auto auto; }
-.account-roster__row span { color: var(--account-muted); }
-.account-roster__row .account-roster__name { color: var(--account-text); font-weight: 700; overflow-wrap: anywhere; }
-.account-roster__row .account-ready { color: #255645; font-weight: 700; }
+.account-roster__row span { color: var(--museum-muted); }
+.account-roster__row .account-roster__name { color: var(--museum-ink); font-weight: 700; overflow-wrap: anywhere; }
+.account-roster__row .account-ready { color: #38543b; font-weight: 700; }
 
-@media (max-width: 580px) {
-  .account-topbar { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; }
-  .account-topbar--guest { grid-template-columns: minmax(0, 1fr); }
-  .account-brand { grid-column: 1 / -1; }
-  .account-profile { justify-self: start; }
-  .account-scene { background-attachment: scroll; }
-  .account-room { grid-template-columns: minmax(0, 1fr); }
-  .account-room__join { width: auto; }
+@media (max-width: 720px) {
+  .account-welcome { grid-template-columns: minmax(0, 1fr); min-height: 0; max-width: 500px; }
+  .account-welcome__image { min-height: clamp(165px, 36vw, 250px); background-position: center 53%; }
+  .account-topbar { padding-inline: 16px; }
+}
+
+@media (max-width: 520px) {
+  .account-brand { flex-basis: 100%; }
+  .account-profile { flex: 1; }
+  .account-rooms-intro, .account-room { grid-template-columns: minmax(0, 1fr); }
+  .account-room__join { width: 100%; }
   .account-roster__row { grid-template-columns: minmax(0, 1fr) auto; }
   .account-roster__row button { grid-column: 1 / -1; justify-self: start; }
 }
-
-.account-brand { flex-wrap: wrap; }
-.account-rules { color: inherit; text-underline-offset: .2em; }
