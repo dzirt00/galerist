@@ -59,7 +59,8 @@ const fields = computed<ChoiceField[]>(() => {
 })
 const selectedLocation = computed(() => ejection.value?.locationId)
 const modes = computed(() => ejection.value && !isRevealed.value ? methods.value.map(option => ({
-  ...option, selected: values.value['management-type'] === option.value, disabled: props.locked,
+  ...option, icon: option.value === 'visitors' ? 'order-visitors' : option.value === 'order' ? 'order-action' : 'resource-influence',
+  selected: values.value['management-type'] === option.value, disabled: props.locked,
 })) : [])
 const visitorTargets = computed(() => isMovingVisitors.value ? visitorOptions.value : undefined)
 const visitorSteps = computed(() => steps.value)
@@ -192,7 +193,7 @@ defineExpose({selectedLocation, selectedAction, selectedArtist, artworkPurchaseP
       <h3>{{ title }}</h3>
       <p v-if="isRevealed">Новые заказы открыты. Выберите карту или откажитесь.</p>
       <p v-if="willRemoveToken">На планшете уже есть жетон репутации. Стартовый жетон будет удалён.</p>
-      <p v-if="needsMethod">Выберите сверху способ разрешить выдворение.</p>
+      <p v-if="needsMethod">Выберите выделенное действие выше.</p>
       <VisitorMovementBoard
 v-if="field?.id === 'visitor-step'" :projection="projection" :board="board"
         :options="visitorOptions" :initial-options="initialVisitorOptions" :steps="steps" :player-names="playerNames"

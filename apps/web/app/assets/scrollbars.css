@@ -1,0 +1,31 @@
+:root {
+  --scrollbar-track: #eee3d2;
+  --scrollbar-thumb: #ad8050;
+  --scrollbar-thumb-hover: #805a39;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  scrollbar-width: thin;
+}
+
+.account-shell,
+.game-dialog {
+  --scrollbar-track: #eee3d2;
+  --scrollbar-thumb: #ad8050;
+  --scrollbar-thumb-hover: #805a39;
+}
+
+.account-shell *,
+.game-dialog,
+.game-dialog * {
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  scrollbar-width: thin;
+}
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: var(--scrollbar-track); border-radius: 999px; }
+::-webkit-scrollbar-thumb {
+  border: 2px solid var(--scrollbar-track);
+  border-radius: 999px;
+  background: var(--scrollbar-thumb);
+}
+::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-thumb-hover); }
+::-webkit-scrollbar-corner { background: var(--scrollbar-track); }

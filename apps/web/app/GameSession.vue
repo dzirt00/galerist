@@ -14,7 +14,8 @@ import {isStateVersion, readGameView, startingLocationLabels, type GameView, typ
 import {isRecord} from './utils/validation'
 
 const emit = defineEmits<{cancelled: [message: string], createGame: []}>()
-const props = defineProps<{initialGame: GameView, profileId: string}>()
+const props = defineProps<{initialGame: GameView, profileId: string, preview?: boolean}>()
+const isPreview = props.preview === true
 const {$supabase} = useNuxtApp()
 const store = useGameSessionStore(createPinia())
 store.acceptView(props.initialGame)
@@ -48,6 +49,7 @@ const chooser = computed(() => {
 const activePlayer = computed(() => game.value.players.find(player => player.id === game.value.activePlayerId))
 const tableGame = computed(() => game.value.board ? game.value : null)
 const networkStatus = computed(() => {
+  if (isPreview) return 'Локальный предпросмотр'
   if (isFinished.value) return 'Партия доступна для просмотра'
   if (isSubmitting.value) return 'Подтверждаем команду…'
   if (refreshError.value) return 'Состояние партии требует обновления.'
@@ -115,7 +117,7 @@ function createGame() {
 }
 
 async function refresh() {
-  if (!active) return
+  if (!active || isPreview) return
   if (isReading.value) {
     refreshQueued = true
     return
@@ -168,6 +170,7 @@ function advanceSavedTurn() {
 }
 
 function submit(action: Action) {
+  if (isPreview) return
   try {
     const request: Request = {gameId, clientTurnId: crypto.randomUUID(), stateVersion: game.value.stateVersion, actions: [action]}
     pendingRequest.value = request
@@ -178,6 +181,7 @@ function submit(action: Action) {
 }
 
 async function decideTimeout(decision: 'cancel' | 'replace' | 'resume') {
+  if (isPreview) return
   const timeout = turnTimeout.value
   if (!timeout || !(decision === 'resume' ? canResume.value : canVote.value)) return
   isSendingTimeoutDecision.value = true
@@ -251,7 +255,7 @@ function scheduleDeadlineCheck() {
 }
 
 onMounted(() => {
-  if (isFinished.value) return
+  if (isFinished.value || isPreview) return
   channel = $supabase.channel(`game:${gameId}`, {config: {private: true}})
     .on('broadcast', {event: 'game version changed'}, message => {
       const payload: unknown = message?.payload
@@ -308,7 +312,7 @@ onUnmounted(() => {
   <section :aria-label="title" :class="{'active-game-session': tableGame}">
     <dialog
       ref="timeoutDialog" class="game-dialog" aria-labelledby="turn-timeout-title"
-      aria-describedby="turn-timeout-description" @cancel.prevent
+      aria-describedby="turn-timeout-description" @cancel="!isPreview && $event.preventDefault()"
     >
       <template v-if="turnTimeout">
         <h2 id="turn-timeout-title" class="game-dialog-heading">Время хода истекло</h2>
@@ -323,6 +327,9 @@ onUnmounted(() => {
           </div>
         </template>
         <GameSessionFeedback :command-error="commandError" :refresh-error="refreshError" :can-retry="false" @refresh="refresh" />
+        <form v-if="isPreview" method="dialog">
+          <button type="submit" class="dialog-button">К сценариям</button>
+        </form>
       </template>
     </dialog>
     <GameTable

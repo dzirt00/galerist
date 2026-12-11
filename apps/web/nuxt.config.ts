@@ -1,6 +1,15 @@
+import {fileURLToPath} from 'node:url'
+
 export default defineNuxtConfig({
   compatibilityDate: '2025-07-15',
   devtools: {enabled: true},
+  hooks: {
+    'pages:extend'(pages) {
+      if (process.env.NODE_ENV === 'development') {
+        pages.push({name: 'dev-modals', path: '/dev/modals', file: fileURLToPath(new URL('./app/dev/ModalPreview.vue', import.meta.url))})
+      }
+    },
+  },
   app: {
     head: {
       title: 'Галерист',

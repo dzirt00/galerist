@@ -1,12 +1,12 @@
 import {setupComponentCatalog as catalog, getTurnDraftRewardOrders, getTurnDraftVisitorMovementOptions,
   calculateArtworkPurchaseFameGain, calculateInfluenceAfterGain, getTurnDraftPaymentOptions, getTurnDraftFameOptions, hasCollectorCapacity,
-  calculateAdditionalFameFromInfluenceSpend, calculateArtworkSaleValue, calculateCoinsFromInfluenceSpend,
+  calculateAdditionalFameFromInfluenceSpend, calculateArtworkSaleValue, calculateCoinsFromInfluenceSpend, getArtworkSaleValueThresholds,
   calculateArtworkPurchaseCost, calculateIntermediateIncome, determineAvailableMarketColumns, getArtworkPurchasePlacementError,
   marketColumns, previewTurnDraftVisitorMovement, replaceUnavailableTicket,
   type LocationActionCommand, type ManagementActionCommand,
   type OrderRewardAction, type OrderRewardChoices, type SetupTicketColor, type StartingLocationId} from '@galerist/game-engine'
 import type {ChoiceField, ChoiceOption} from '../TurnChoiceFields.vue'
-import {artistLabel, artworkLabel, genres, locationLabel, orderLabel, orderPlacementRewardLabel, ticketColors, visitors} from './game-labels'
+import {artistCategoryLabels, artistLabel, artistName, artworkGenreLabels, artworkLabel, genres, locationLabel, orderCardDisplay, orderGenreIcons, orderLabel, orderPlacementRewardLabel, rewardIcons, ticketColors, visitors} from './game-labels'
 import {coinLabel, reputationDetails} from './scoring-labels'
 import type {OrderRevealView, PlayingProjection} from './game-validation'
 
@@ -154,6 +154,46 @@ export function turnChoices(projection: PlayingProjection, owner: Board, playerI
     const freeOffice = 4 - moved.filter(item => item.source === 'office' && item.value !== orderAssistant).length
     return numberedOptions(Math.max(0, Math.min(hireQueue.length, freeOffice)))
       .filter(option => affordable(hireCost(Number(option.value))))
+  }
+
+  function saleOptions(values: Values): ChoiceOption[] {
+    const moved = assistantsAfterMovement(values)
+    const rewardSlot = values.timing === 'before_location' && values['management-type'] === 'order'
+      ? slot(values['reward-slot']) : undefined
+    const rewardAssistant = rewardSlot && !owner.boardOrders[rewardSlot].assistant
+      ? moved.find(item => item.value === values['reward-assistant']) : undefined
+    let officeCount = moved.filter(item => item.source === 'office' && item.value !== rewardAssistant?.value).length
+    if (rewardSlot && rewardAssistant && officeCount < 4) {
+      const rewardOrder = owner.boardOrders[rewardSlot]
+      const reward = rewardOrder.orderStatus === 'unfulfilled' && catalog.orders.find(item => item.id === rewardOrder.orderId)?.reward
+      const replacementSlot = reward === 'ORDER-ACTION' && orderActions(values, 'management-')
+        ?.find(item => item.typeAction === 'ACCEPT_ORDER')?.orderSlot
+      if ((reward === 'HIRE-FREE' && owner.assistants.assistantHireQueueIds.length) ||
+        (replacementSlot && owner.boardOrders[replacementSlot].assistant)) officeCount++
+    }
+
+    return salePairs.flatMap(pair => {
+      const work = owner.gallery.artworkSlots.find(item => item?.artworkId === pair.artworkId)
+      const orderSlot = orderSlots.find(number => owner.boardOrders[number].orderId === pair.orderId)
+      if (!work || !orderSlot) return []
+      const order = orderCardDisplay(pair.orderId)
+      const hasAssistant = Boolean(owner.boardOrders[orderSlot].assistant || (rewardSlot === orderSlot && rewardAssistant))
+      const assistantOutcome = !hasAssistant ? 'Без помощника' : officeCount < 4
+        ? `Помощник с заказа №${orderSlot} вернётся в офис`
+        : 'Офис заполнен. Помощник будет удалён из игры'
+      const artwork = artworkLabel(pair.artworkId)
+      const orderName = `Заказ №${orderSlot} · ${orderLabel(pair.orderId)}`
+      const artist = artistMarket.slots.find(item => item.artistId === work.artistId)
+      const author = artist && {
+        name: artistName(artist.artistId), category: artist.category, categoryLabel: artistCategoryLabels[artist.category],
+        genreLabel: artworkGenreLabels[artist.genre], fame: artist.fame ?? undefined, promotionLevel: artist.promotionLevel,
+        fameProgression: getArtworkSaleValueThresholds(artist.artistId),
+      }
+      return [{value: pair.key, label: `${artwork} · ${orderName} · Выручка ${coinLabel(work.saleValue)} · ${assistantOutcome}`,
+        sale: {artworkId: pair.artworkId, artwork, coins: work.saleValue, orderName, author,
+          orderIcon: order ? orderGenreIcons[order.genre] : 'order', assistantOutcome, hasAssistant,
+          removesAssistant: hasAssistant && officeCount >= 4}}]
+    })
   }
 
   function orderFields(values: Values, prefix = '', precedingAction?: LocationActionCommand): ChoiceField[] {
@@ -324,9 +364,9 @@ export function turnChoices(projection: PlayingProjection, owner: Board, playerI
     if (tickets.required.some(({ticket, options}) => !options.some(option => option.value === values['replace-' + ticket]))) {
       ticketRewards.push('Нужно выбрать замену билета')
     }
+    if (rewards.some(item => item.reward === 'TICKET-ANY') && !color(values['ticket-1'])) ticketRewards.push('Билет на выбор')
     const bonuses = [
       ...ticketRewards,
-      ...(rewards.some(item => item.reward === 'TICKET-ANY') && !color(values['ticket-1']) ? ['Билет на выбор'] : []),
       ...(galleryIncome.influence > 0 && rewards.some(item => item.reward === 'INFLUENCE') ? [`До +${galleryIncome.influence} влияния`] : []),
       ...(coinReward ? [`+${coinLabel(coinReward)}`] : []),
     ]
@@ -347,6 +387,16 @@ export function turnChoices(projection: PlayingProjection, owner: Board, playerI
       : 'Нужна доплата влиянием'
     return {
       summary: `${summary} · ${paymentField.required ? influencePayment : directPayment}`,
+      hiring: {
+        cost,
+        balance: !paymentField.required ? String(remainingCoins(0)) : !possibleBalances.length ? undefined
+          : minBalance === maxBalance ? String(maxBalance) : `${minBalance}–${maxBalance}`,
+        needsInfluence: paymentField.required,
+        coinReward,
+        influenceReward: rewards.some(item => item.reward === 'INFLUENCE') ? galleryIncome.influence : 0,
+        tickets: ticketRewards,
+        ejection: ejectionCost ? `−${ejectionCost} → ${influence}` : undefined,
+      },
       payment: {
         ...paymentField,
         options,
@@ -396,14 +446,16 @@ export function turnChoices(projection: PlayingProjection, owner: Board, playerI
       : token.reward === 'VISITOR-ANY' ? `${visitor ? visitors[visitor] : 'Посетитель на выбор'} в галерею`
       : rewardLabels[token.reward]
     const spend = ejectionCost ? `${token.influenceCost + ejectionCost} (${ejectionCost} за действие при выдворении + ${token.influenceCost} за рекламу)` : token.influenceCost
-    const works = owner.gallery.artworkSlots.flatMap(work => work?.artistId === artist.artistId ? [artworkLabel(work.artworkId)] : [])
+    const works = owner.gallery.artworkSlots.flatMap(work => work?.artistId === artist.artistId
+      ? [{artworkId: work.artworkId, label: artworkLabel(work.artworkId)}] : [])
     const summary = [
       `Расход влияния ${spend} → отметка ${remaining}`,
       `Бонус · ${reward}`,
-      `Работы в вашей галерее · ${works.length ? works.join(', ') : 'нет'}`,
+      `Работы в вашей галерее · ${works.length ? works.map(work => work.label).join(', ') : 'нет'}`,
     ].join(' · ')
     const preview = `${summary} · Цена продажи после рекламы · ${price}`
-    return {baseGain, budget, summary, preview}
+    return {baseGain, budget, summary, preview, price, reward, remaining, works,
+      fame: `${artist.fame} → ${maxFame === fame ? fame : `${fame}–${maxFame}`}`}
   }
 
   function purchaseDetails(artist: typeof purchasableArtists[number], values: Values) {
@@ -430,6 +482,8 @@ export function turnChoices(projection: PlayingProjection, owner: Board, playerI
       const command = locationAction('artworkPurchase', {...current, artist: artist.artistId})
       const tickets = !unresolved && command ? locationTicketPreview(command).gained : undefined
       return [{artistId: artist.artistId, id: offer.artwork.id, genre: artist.genre, cost: artist.cost,
+        artistName: artistName(artist.artistId), artistCategory: artist.category,
+        artistCategoryLabel: artistCategoryLabels[artist.category], artistGenreLabel: artworkGenreLabels[artist.genre],
         purchaseType: artist.purchaseType, ticketReward: definition.ticketReward, tickets, visitors: offer.visitors,
         previousFame: artist.fame, fame, saleValue: calculateArtworkSaleValue(artist.artistId, fame)}]
     })
@@ -516,8 +570,17 @@ export function turnChoices(projection: PlayingProjection, owner: Board, playerI
         const token = promotionToken(artistId)
         const options = eligiblePromotion.map(item => {
           const nextToken = promotionToken(item.artistId)!
-          const {preview} = promotionDetails(item, nextToken, {})
-          return {value: item.artistId, label: `${artistLabel(item.artistId)} · уровень ${nextToken.level}`, description: preview}
+          const {preview, price, reward, remaining, works, fame} = promotionDetails(item, nextToken, {})
+          return {
+            value: item.artistId,
+            label: `${artistLabel(item.artistId)} · уровень ${nextToken.level}`,
+            description: preview,
+            promotion: {name: artistName(item.artistId), genre: genres[item.genre], category: item.category,
+              categoryLabel: artistCategoryLabels[item.category], level: `${item.promotionLevel} → ${nextToken.level}`,
+              spend: nextToken.influenceCost + ejectionCost,
+              spendBreakdown: ejectionCost ? `${ejectionCost} за выдворение + ${nextToken.influenceCost} за рекламу` : undefined,
+              remaining, fame, price, reward, rewardIcon: rewardIcons[nextToken.reward], works},
+          }
         })
         const rewards = rewardFields(token?.reward, values)
         if (!token || token.influenceCost > influence || artist?.fame == null) return [field('artist', 'Открытый художник', options), ...rewards]
@@ -530,9 +593,10 @@ export function turnChoices(projection: PlayingProjection, owner: Board, playerI
         ]
       }
       case 'hireAssistants': {
-        const counts = hireCounts(values).map(option => ({
-          ...option, description: hiringPreview(Number(option.value), {}).summary,
-        }))
+        const counts = hireCounts(values).map(option => {
+          const {summary, hiring} = hiringPreview(Number(option.value), {})
+          return {...option, label: `Помощники: ${option.label}`, description: summary, hiring}
+        })
         const count = Number(counts.find(option => option.value === values.count)?.value ?? 0)
         const rewards = hireQueue.slice(0, count)
         return [field('count', 'Количество помощников', counts),
@@ -544,7 +608,7 @@ export function turnChoices(projection: PlayingProjection, owner: Board, playerI
       case 'artworkSale': {
         const saleVisitor = owner.gallery.visitors.find(item => item.id === values['sale-visitor'])
         const sideRequired = saleVisitor?.type === 'W' || owner.gallery.visitors.length === 0
-        return [field('sale', 'Работа и заказ', salePairs.map(pair => ({value: pair.key, label: `${artworkLabel(pair.artworkId)} · ${orderLabel(pair.orderId)}`}))),
+        return [field('sale', 'Работа и заказ', saleOptions(values)),
           ...(owner.gallery.visitors.length ? [field('sale-visitor', 'Посетитель для возврата на площадь', visitorOptions(owner.gallery.visitors))] : []),
           ...(sideRequired ? [field('side', 'Верхняя сторона награды', rewardSides)] : [])]
       }

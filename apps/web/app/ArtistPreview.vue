@@ -17,10 +17,21 @@ const props = defineProps<{
   }
   bonusDescriptionId?: string
   showBonusExplanation?: boolean
+  currentFame?: number
 }>()
 
 const bonusText = computed(() => props.showBonusExplanation ? props.artist.openingBonus?.label : props.artist.openingBonusText)
 const bonusExplanation = computed(() => props.showBonusExplanation ? props.artist.openingBonus?.explanation : undefined)
+const showsCurrentFame = computed(() => props.currentFame !== undefined)
+const progress = computed(() => {
+  const fame = props.currentFame
+  return props.artist.fameProgression.flatMap(step => {
+    if (fame === undefined) return [{...step, remaining: undefined}]
+    return step.fame > fame ? [{...step, remaining: step.fame - fame}] : []
+  })
+})
+const progressTitle = computed(() => showsCurrentFame.value ? 'Следующие пороги цены' : 'Рост известности · цена продажи')
+const reachedFinalThreshold = computed(() => showsCurrentFame.value && !progress.value.length && props.artist.fameProgression.length > 0)
 </script>
 
 <template>
@@ -33,6 +44,7 @@ const bonusExplanation = computed(() => props.showBonusExplanation ? props.artis
       </span>
     </span>
     <span class="artist-preview__details">
+      <b v-if="showsCurrentFame">Известность <BoardIcon name="star" /> {{ currentFame }}</b>
       <b v-if="artist.initialFame !== undefined">Стартовая известность {{ artist.initialFame }}</b>
       <b v-if="artist.initialPromotion !== undefined">Лайки на старте · {{ artist.initialPromotion }}</b>
       <b v-if="artist.startingPurchaseCost">Первая покупка · {{ artist.startingPurchaseCost }}</b>
@@ -49,10 +61,12 @@ const bonusExplanation = computed(() => props.showBonusExplanation ? props.artis
       <small v-if="bonusExplanation" class="artist-preview__explanation">{{ bonusExplanation }}</small>
       <slot name="current" />
     </span>
-    <span class="closed-artist-preview__progress">
-      <span class="artist-preview__progress-title">Рост известности · цена продажи</span>
-      <span v-for="step in artist.fameProgression" :key="step.fame" class="artist-preview__progress-step">
-        <span>от {{ step.fame }}</span><strong>{{ step.saleValue }}</strong>
+    <span v-if="reachedFinalThreshold" class="artist-preview__progress-title">Достигнут максимальный порог цены</span>
+    <span v-else class="closed-artist-preview__progress">
+      <span class="artist-preview__progress-title">{{ progressTitle }}</span>
+      <span v-for="step in progress" :key="step.fame" class="artist-preview__progress-step">
+        <span>от {{ step.fame }}</span><strong>{{ step.saleValue }}<BoardIcon v-if="showsCurrentFame" name="resource-coins" /></strong>
+        <small v-if="step.remaining" class="artist-preview__remaining">Ещё {{ step.remaining }} <BoardIcon name="star" /></small>
       </span>
     </span>
   </span>
@@ -96,6 +110,9 @@ const bonusExplanation = computed(() => props.showBonusExplanation ? props.artis
 .closed-artist-preview__progress { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; }
 .artist-preview__progress-title { grid-column: 1 / -1; padding-block: 4px 2px; border-top: 1px solid var(--artist-divider); color: #6c4a31; font-weight: 700; }
 .artist-preview__progress-step { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 4px; padding: 3px 4px; border-radius: 3px; background: #f5e8d1; font-variant-numeric: tabular-nums; }
+.artist-preview__details .board-icon,.artist-preview__progress-step .board-icon { width: 13px; height: 13px; vertical-align: text-bottom; }
+.artist-preview__progress-step strong { display: inline-flex; align-items: center; gap: 2px; }
+.artist-preview__remaining { flex-basis: 100%; color: #60442f; }
 .artist-card-preview { flex: 1; font-size: 11px; }
 .artist-card-preview .closed-artist-preview__progress { grid-template-columns: repeat(auto-fit, minmax(min(100%, 34px), 1fr)); }
 </style>

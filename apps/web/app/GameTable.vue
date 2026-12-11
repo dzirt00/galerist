@@ -120,6 +120,12 @@ const locationActionIcons: Readonly<Record<string, string>> = {
   claimReputationToken: 'action-claim-reputation', placeAuctionBid: 'action-auction-bid',
   receiveOrder: 'action-receive-order', artworkSale: 'action-sell-artwork',
 }
+const locationChoiceIcons: Readonly<Record<string, string>> = {
+  'LOC-ARTISTS_COLONY': 'action-discover-artist',
+  'LOC-MEDIA_CENTER': 'media',
+  'LOC-INTERNATIONAL_MARKET': 'action-auction-bid',
+  'LOC-SALES_OFFICE': 'sale',
+}
 const draftPanel = ref<InstanceType<typeof TurnDraftPanel>>()
 const consequencePanel = ref<InstanceType<typeof TurnConsequences>>()
 const interaction = computed(() => canDraft.value ? draftPanel.value : consequencePanel.value)
@@ -452,6 +458,15 @@ const cardDetails = computed(() => {
 })
 const inspectedCard = computed(() => panel.value === 'card' ? cardDetails.value.get(selectedCardId.value) : undefined)
 const inspectedArtworkChoices = computed(() => artworkPurchaseChoices.value.get(selectedCardId.value) ?? [])
+const inspectedArtworkRow = computed(() => artistRows.value.find(item => item.artwork?.artwork.id === selectedCardId.value))
+const inspectedArtworkFacts = computed(() => {
+  const row = inspectedArtworkRow.value
+  if (!row?.artwork) return []
+  return [
+    {icon: genreIcons[row.id], label: 'Жанр', value: row.label},
+    ...(row.definition ? [{icon: 'star', label: 'Базовая известность', value: row.definition.fameGain === 'X' ? 'Не растёт' : String(row.definition.fameGain)}] : []),
+  ]
+})
 const inspectedArtist = computed(() => inspectedCard.value
   ? artistRows.value.flatMap(row => row.artists ?? []).find(artist => artist.artistId === selectedCardId.value) : undefined)
 const actionLabel = computed(() => locations.value.flatMap(location => locationActions[location.id])
@@ -660,11 +675,11 @@ function chooseLocation(id: StartingLocationId) {
                 <span :id="item.descriptionId"><ReputationTokenGraphic :id="item.reputation.id" /></span>
               </button>
             </span>
-            <button
-              v-if="!isSetup && item.selected && canDraft" type="button" class="location-management-choice"
-              :disabled="!canChooseManagement" :title="canChooseManagement ? 'Выбрать действие управления' : 'Завершите выбор основного действия'"
-              @click="chooseManagementOnBoard">Действие управления</button>
           </div>
+          <button
+            v-if="!isSetup" type="button" class="board-management-choice" aria-haspopup="dialog" aria-controls="game-action"
+            :disabled="!canChooseManagement" :data-playable="canChooseManagement"
+            @click="chooseManagementOnBoard">Управление</button>
           </div>
           <div class="gallery-grid">
           <article v-for="gallery in galleryRows" :key="gallery.id" class="gallery" :data-seat="gallery.seat">
@@ -953,7 +968,7 @@ function chooseLocation(id: StartingLocationId) {
       <dialog
         id="game-action" ref="actionDialog" class="game-dialog turn-panel" aria-labelledby="game-action-title"
         :data-action-location="actionLocation?.id" :data-closed-artist-choice="closedArtistChoice"
-        :data-market-choice="Boolean(marketChoiceAction)">
+        :data-market-choice="Boolean(marketChoiceAction)" :data-ejection-choice="consequence === 'ejection'">
         <header class="game-dialog-heading">
           <h3 id="game-action-title">{{ dialogTitle }}</h3>
           <button type="button" class="dialog-button" autofocus @click="actionDialog?.close()">К полю</button>
@@ -976,9 +991,25 @@ function chooseLocation(id: StartingLocationId) {
               <b>Доступно подписей · {{ inspectedArtist.signatures.length }}</b>
             </template>
           </ArtistPreview>
-          <ArtworkImage v-if="inspectedCard.genre" :artwork-id="selectedCardId" class="art detail-art" :data-genre="inspectedCard.genre" aria-hidden="true" />
+          <ArtworkImage v-if="inspectedCard.genre" :artwork-id="selectedCardId" fit="contain" class="art detail-art" :data-genre="inspectedCard.genre" role="img" :aria-label="inspectedCard.title" />
+          <ul v-if="inspectedCard.genre" class="artwork-detail-facts">
+            <li v-for="fact in inspectedArtworkFacts" :key="fact.label" :title="fact.label">
+              <BoardIcon :name="fact.icon" /><span><small>{{ fact.label }}</small>{{ fact.value }}</span>
+            </li>
+            <li v-if="inspectedArtworkRow?.ticketReward" :title="inspectedArtworkRow.ticketReward">
+              <BoardIcon name="ticket" /><span><small>Билеты</small><span class="artwork-tickets" :aria-label="inspectedArtworkRow.ticketReward">
+                <span v-for="mark in inspectedArtworkRow.ticketMarks" :key="mark" :data-mark="mark" class="ticket-mark" />
+              </span></span>
+            </li>
+            <li v-if="inspectedArtworkRow?.artwork" title="На площади">
+              <BoardIcon name="place-plaza" /><span><small>На площади</small><span class="artwork-detail-visitors">
+                <BoardVisitor v-for="visitor in inspectedArtworkRow.artwork.visitors" :key="visitor.id" :visitor="visitor" />
+                <span v-if="!inspectedArtworkRow.artwork.visitors.length">Нет посетителей</span>
+              </span></span>
+            </li>
+          </ul>
           <OrderRewardDetails v-if="inspectedCard.orderId" :order-id="inspectedCard.orderId" />
-          <ul v-else-if="!inspectedArtist"><li v-for="line in inspectedCard.lines" :key="line">{{ line }}</li></ul>
+          <ul v-else-if="!inspectedArtist && !inspectedCard.genre"><li v-for="line in inspectedCard.lines" :key="line">{{ line }}</li></ul>
           <button
             v-for="choice in inspectedArtworkChoices" :key="choice.value" type="button" class="dialog-button" :disabled="locked"
             @click="chooseOnBoard(choice.value)">{{ choice.label }}</button>
@@ -997,7 +1028,8 @@ function chooseLocation(id: StartingLocationId) {
           </div>
           <div v-if="modes.length" class="game-modes" role="group" :aria-label="modeTitle">
             <button v-for="item in modes" :key="item.value" type="button" class="dialog-button" :aria-pressed="item.selected" :disabled="item.disabled" @click="chooseMode(item.value)">
-              {{ item.label }}
+              <BoardIcon v-if="consequence === 'ejection' && 'icon' in item && item.icon" :name="item.icon" />
+              <strong>{{ item.label }}</strong>
             </button>
           </div>
           <div v-if="isSetup" class="setup-panel"><slot name="setup" /></div>
@@ -1077,6 +1109,10 @@ function chooseLocation(id: StartingLocationId) {
             @confirm="confirm"
           >
             <template #option-preview="{value}">
+              <BoardIcon v-if="activeField?.id === 'location' && locationChoiceIcons[value]" :name="locationChoiceIcons[value]" />
+              <BoardIcon v-if="activeField?.id === 'management-type' && value === 'visitors'" name="order-visitors" />
+              <BoardIcon v-if="activeField?.id === 'management-type' && value === 'order'" name="order-action" />
+              <BoardIcon v-if="activeField?.id === 'reward-assistant'" name="assistant-meeple" class="dialog-assistant-icon" />
               <span v-if="activeField?.id.endsWith('reward-visitor') && visitorById.get(value)" class="dialog-visitor-icon" :data-color="visitorById.get(value)!.type" aria-hidden="true"><BoardIcon :name="visitorIcons[visitorById.get(value)!.type]" /></span>
               <BoardIcon v-if="activeField?.id === 'leave-assistant'" name="assistant-meeple" class="dialog-assistant-icon" />
               <span v-if="ticketPreviewColors.has(value)" class="dialog-ticket-icon" :data-color="value" aria-hidden="true"><BoardIcon name="hire-ticket" /></span>
