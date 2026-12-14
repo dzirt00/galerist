@@ -1,4 +1,4 @@
-import {advanceFinalScoring, advanceTurn, applyTurn, chooseBotStartingLocation, chooseBotTurn,
+import {advanceFinalScoring, advanceTurn, applyTurn, chooseBotAuctionAward, chooseBotStartingLocation, chooseBotTurn,
   declineEjectionOpportunity, getFinalAuctionChoice, resolveStartingReputation, restoreGameState,
   setupComponentCatalog} from '@galerist/game-engine'
 import type {SupabaseClient} from '@supabase/supabase-js'
@@ -25,7 +25,7 @@ function nextAutomaticAction(current: Snapshot) {
     const auction = getFinalAuctionChoice(state)
     if (auction && !isBot(auction.playerId)) return null
     const id = auction?.playerId ?? current.creatorId
-    const choice = auction?.artworks[0] && {playerId: id, artworkId: auction.artworks[0].id, goalType: 'curator' as const}
+    const choice = auction ? chooseBotAuctionAward(state) ?? undefined : undefined
     return step(id, {type: 'advanceFinalScoring', ...(choice && {choice})}, advanceFinalScoring(state, choice))
   }
   const reveal = current.orderReveal

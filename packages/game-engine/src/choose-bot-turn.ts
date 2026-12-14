@@ -5,6 +5,7 @@ import {getAvailableArtworkSales} from './available-artwork-sales.js'
 import {validateArtworkPurchaseAvailability} from './artwork-purchase-payment-state.js'
 import {determineAvailableMarketColumns} from './international-market.js'
 import {getTurnDraftVisitorMovementOptions} from './turn-draft-choices.js'
+import {calculateGoalCardCoins} from './final-scoring.js'
 import type {ConfirmedTurnCommand, GameState, LocationActionCommand} from './types.js'
 import type {OrderRewardChoices} from './order-reward-effect.js'
 
@@ -22,6 +23,20 @@ export function chooseBotTurn(state: GameState): ConfirmedTurnCommand | null {
   const player = activePlayer
   const board = activeBoard
   const playerId = player.id
+  const goal = state.privateGoals.goalsByPlayer[playerId]
+  const genreByArtworkId = new Map(catalog.artworks.map(artwork => [artwork.id, artwork.genre] as const))
+  function positionValue(position: GameState) {
+    const playerBoard = position.playerBoards.find(item => item.playerId === playerId)!
+    const exhibited = playerBoard.gallery.artworkSlots.flatMap(item => item ? [item] : [])
+    const exhibitedGenres = exhibited.map(item => genreByArtworkId.get(item.artworkId)!)
+    const soldGenres = playerBoard.soldArtworkIds.map(id => genreByArtworkId.get(id)!)
+    const completedOrders = Object.values(playerBoard.boardOrders).filter(order => order.orderStatus === 'completed').length
+    const exhibitionValue = exhibited.reduce((sum, item) => sum + item.saleValue, 0)
+    const curatorValue = goal ? calculateGoalCardCoins(goal.curatorGoal, exhibitedGenres) : 0
+    const dealerValue = goal ? calculateGoalCardCoins(goal.dealerGoal, soldGenres) : 0
+    return exhibitionValue * 0.9 + curatorValue * 0.9 + dealerValue * 0.9 + completedOrders * 4
+  }
+  const currentPositionValue = positionValue(state)
   const colors = [...catalog.ticketColors].sort((a, b) => state.ticketOffice.ticketsByColor[b] - state.ticketOffice.ticketsByColor[a])
   const firstColor = colors[0]!
   const twoColors = colors.slice(0, 2)
@@ -59,8 +74,7 @@ export function chooseBotTurn(state: GameState): ConfirmedTurnCommand | null {
     if (!score(command, weight)) return
     const steps = getTurnDraftVisitorMovementOptions(state, playerId, board.gallery.visitors, [], locationAction)
       .filter(option => option.destination !== 'plaza' && player.ticketsByColor[option.visitor.type] > 0)
-    const candidate = steps.find(step => step.destination === 'gallery') ?? steps[0]
-    if (candidate) score({...command, management: {timing: 'after_location', command: {
+    for (const candidate of steps) score({...command, management: {timing: 'after_location', command: {
       category: 'management_action', visitorMovementSteps: [{visitorId: candidate.visitor.id, destination: candidate.destination}],
     }}}, weight)
   }
@@ -77,17 +91,19 @@ export function chooseBotTurn(state: GameState): ConfirmedTurnCommand | null {
     const jitter = createHash('sha256').update(JSON.stringify([state.config.seed, state.round, option]), 'utf8').digest()[0]! / 256
     const fame = result.events.reduce((sum, event) =>
       sum + (event.type === 'ArtistFameIncreased' ? (event.fame - event.previousFame) * 0.5 + Number(event.fame === 19) * 3 : 0), 0)
+    const saleOpportunity = result.events.reduce((sum, event) =>
+      sum + (event.type === 'ArtworkSold' ? Math.max(0, event.saleValue - 8) * 0.6 : 0), 0)
     const ticketSupply = colors.reduce((sum, color) =>
       sum + state.ticketOffice.ticketsByColor[color] - result.state.ticketOffice.ticketsByColor[color], 0)
-    const reserves = Math.min(next.coins, 4) + Math.min(next.influence, 5)
     const usableAssistants = nextBoard.assistants.assistantOfficeIds.length + nextBoard.locationAssistants.length
-    const lowReserves = reserves < 4 ? (4 - reserves) * 2.5 : 0
+    const lowReserves = Math.max(0, 5 - next.coins) * 2 + Math.max(0, 2 - next.influence) * 1.5
     const noAssistants = usableAssistants === 0 ? 6 : 0
-    const score = weight + jitter / 4 + (next.coins - player.coins) * 0.35 + (next.influence - player.influence) * 0.48
-      + (next.acquiredArtworkCount - player.acquiredArtworkCount) * 8 + (next.soldArtworkCount - player.soldArtworkCount) * 6
-      + (nextBoard.gallery.visitors.length - board.gallery.visitors.length) * 1.8
+    const score = weight + jitter / 4 + (next.coins - player.coins) * 0.8 + (next.influence - player.influence) * 0.48
+      + (next.acquiredArtworkCount - player.acquiredArtworkCount) * 1 + (next.soldArtworkCount - player.soldArtworkCount) * 2
+      + positionValue(result.state) - currentPositionValue
+      + (nextBoard.gallery.visitors.length - board.gallery.visitors.length) * 9
       + result.events.filter(event => event.type === 'VisitorMoved').length * 0.65
-      + fame + ticketSupply * 0.85 + (state.visitorBag.visitors.length - result.state.visitorBag.visitors.length)
+      + fame + saleOpportunity + ticketSupply * 0.85 + (state.visitorBag.visitors.length - result.state.visitorBag.visitors.length)
       - lowReserves - noAssistants
     if (!best || score > best.score) best = {command: option, score, weight}
     return true

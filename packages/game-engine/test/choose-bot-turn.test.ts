@@ -1,6 +1,7 @@
 import {describe, expect, it} from 'vitest'
-import {applyTurn, chooseBotStartingLocation, chooseBotTurn, chooseStartingLocation, createGame,
-  replacePlayerWithBot, restoreGameState, startGame} from '../src/index.js'
+import {applyTurn, calculateGoalCardCoins, chooseBotAuctionAward, chooseBotStartingLocation, chooseBotTurn,
+  chooseStartingLocation, createGame, getFinalAuctionChoice, replacePlayerWithBot, restoreGameState,
+  setupComponentCatalog, startGame, type GameState} from '../src/index.js'
 
 describe('first-level bot', () => {
   function playing() {
@@ -34,5 +35,28 @@ describe('first-level bot', () => {
     expect(state.players.find(player => player.id === 'human')).toMatchObject({name: 'Анна', kind: 'human'})
     expect(replaced.playerBoards).toEqual(state.playerBoards)
     expect(restoreGameState(JSON.parse(JSON.stringify(replaced)))).toEqual(replaced)
+  })
+
+  it('chooses the auction goal with the larger increase in final coins', () => {
+    const playingState = playing()
+    const state: GameState = {...playingState, phase: 'final_scoring', finalScoringStage: 'auction',
+      activePlayerId: null, endTriggeredRound: playingState.round, finalInfluenceScored: false,
+      internationalMarket: {...playingState.internationalMarket, marketAssistants: [{
+        cellId: setupComponentCatalog.marketBidCells[0]!.id, playerId: 'bot', assistantId: 'ASSISTANT-3', bid: 1,
+      }]}}
+    const pending = getFinalAuctionChoice(state)!
+    const award = chooseBotAuctionAward(state)!
+    const board = state.playerBoards.find(item => item.playerId === pending.playerId)!
+    const goals = state.privateGoals.goalsByPlayer[pending.playerId]!
+    const genre = setupComponentCatalog.artworks.find(item => item.id === award.artworkId)!.genre
+    const exhibited = board.gallery.artworkSlots.flatMap(item => item
+      ? [setupComponentCatalog.artworks.find(artwork => artwork.id === item.artworkId)!.genre] : [])
+    const sold = board.soldArtworkIds.map(id => setupComponentCatalog.artworks.find(item => item.id === id)!.genre)
+    const curatorGain = calculateGoalCardCoins(goals.curatorGoal, [...exhibited, genre])
+      - calculateGoalCardCoins(goals.curatorGoal, exhibited)
+    const dealerGain = calculateGoalCardCoins(goals.dealerGoal, [...sold, genre])
+      - calculateGoalCardCoins(goals.dealerGoal, sold)
+    expect(award.goalType).toBe(curatorGain >= dealerGain ? 'curator' : 'dealer')
+    expect(award.playerId).toBe(pending.playerId)
   })
 })
