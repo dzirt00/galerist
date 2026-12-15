@@ -13,7 +13,7 @@ assert.ok(Number.isSafeInteger(startingSeed) && Number.isSafeInteger(seedCount) 
 
 // Supply a saved choose-bot-turn.js from the previous build next to the engine modules.
 const baselinePath = process.argv.find(arg => arg.startsWith('--baseline='))?.split('=')[1]
-const baseline = baselinePath ? (await import(baselinePath)).chooseBotTurn : null
+const baseline = baselinePath ? await import(baselinePath) : null
 const seats = baseline ? [0, 1, 2, 3] : [null]
 const failures = []
 let completed = 0
@@ -22,6 +22,7 @@ for (let seed = startingSeed; seed < startingSeed + seedCount; seed++) {
   for (const seat of seats) for (const playerCount of baseline ? [4] : [2, 3, 4]) {
     const old = id => baseline && Number(id) !== seat
     const responses = {}
+    const assistants = Array(playerCount).fill(0)
     if (playerCount <= humanCount) continue
     total++
     const players = Array.from({length: playerCount}, (_, index) => ({
@@ -47,7 +48,7 @@ for (let seed = startingSeed; seed < startingSeed + seedCount; seed++) {
         }
         const actor = state.players.find(player => player.id === state.activePlayerId)
         // A scripted human uses the same legal candidates and submits to the original mixed snapshot.
-        const choose = old(actor.id) ? baseline : chooseBotTurn
+        const choose = old(actor.id) ? baseline.chooseBotTurn : chooseBotTurn
         const command = choose(actor.kind === 'human' ? replacePlayerWithBot(state, actor.id).state : state)
         if (!command) {
           const player = state.players.find(item => item.id === state.activePlayerId)
@@ -56,8 +57,9 @@ for (let seed = startingSeed; seed < startingSeed + seedCount; seed++) {
             player, board, plaza: state.plazaVisitors, vestibule: state.vestibuleVisitors,
             artists: state.artistMarket.slots, tickets: state.ticketOffice,
           })}` : ''
-          throw new Error(`no candidate on turn ${turn + 1}${details}`)
+          throw new Error(`no candidate for ${old(actor.id) ? "baseline" : "current"} on turn ${turn + 1}${details}`)
         }
+        if (command.movement.assistantId) assistants[Number(actor.id)]++
         state = applyTurn(state, command).state
         for (let pending = 0; pending < 4; pending++) {
           const reputation = state.playerBoards.find(board => Object.keys(board.reputationTokenArtworkIds ?? {}).length)
@@ -73,6 +75,8 @@ for (let seed = startingSeed; seed < startingSeed + seedCount; seed++) {
             }
             const cells = setupComponentCatalog.boardReputationCells.filter(cell =>
               !Object.hasOwn(reputation.boardReputationTokens, cell.id))
+            const priority = cell => cell.reward === 'INFLUENCE' ? 0 : cell.reward === 'HIRE-FREE' ? 1 : 2
+            cells.sort((a, b) => priority(a) - priority(b))
             let resolved = false
             for (const cell of cells) {
               try {
@@ -91,11 +95,11 @@ for (let seed = startingSeed; seed < startingSeed + seedCount; seed++) {
           }
           if (!state.pendingEjectionOpportunity) break
           const id = state.pendingEjectionOpportunity.playerId
-          if (old(id) || state.players.find(player => player.id === id).kind === 'human') {
+          if ((old(id) && !baseline.chooseBotEjection) || state.players.find(player => player.id === id).kind === 'human') {
             state = declineEjectionOpportunity(state, id).state
           } else {
-            const choice = chooseBotEjection(state)
-            responses[choice.action.type] = (responses[choice.action.type] ?? 0) + 1
+            const choice = old(id) ? baseline.chooseBotEjection(state) : chooseBotEjection(state)
+            if (!old(id)) responses[choice.action.type] = (responses[choice.action.type] ?? 0) + 1
             state = choice.transition.state
           }
         }
@@ -104,7 +108,7 @@ for (let seed = startingSeed; seed < startingSeed + seedCount; seed++) {
       assert.equal(state.phase, 'finished')
       assert.deepEqual(restoreGameState(JSON.parse(JSON.stringify(state))), state)
       completed++
-      console.log(JSON.stringify({seed, playerCount, seat, responses, winners: state.winnerIds,
+      console.log(JSON.stringify({seed, playerCount, seat, responses, assistants, winners: state.winnerIds,
         market: state.players.map(player => state.internationalMarket.marketAssistants
           .filter(item => item.playerId === player.id).map(item => item.cellId)),
         coins: state.players.map(player => ({id: player.id, coins: player.coins}))}))

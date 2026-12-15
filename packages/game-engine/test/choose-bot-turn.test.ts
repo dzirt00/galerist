@@ -4,6 +4,25 @@ import {applyTurn, applyEjectionLocationAction, calculateGoalCardCoins, chooseBo
   setupComponentCatalog, startGame, type GameState} from '../src/index.js'
 
 describe('first-level bot', () => {
+  it('leaves a spare assistant on departure and preserves its owner across a snapshot', () => {
+    const players = Array.from({length: 3}, (_, i) => ({id: String(i), name: 'Игрок ' + (i + 1), kind: 'bot' as const}))
+    let {state} = createGame({gameId: 'simulation', config: {seed: 1, playerCount: 3}, players})
+    while (state.currentStartingLocationPlayerId) state = chooseBotStartingLocation(state).state
+    const start = startGame(state).state
+    const original = JSON.stringify(start)
+    const command = chooseBotTurn(start)!
+    const playerId = start.activePlayerId
+    const board = start.playerBoards.find(item => item.playerId === playerId)!
+    const location = setupComponentCatalog.startingLocationOrder.find(id => id === board.galleristPosition)!
+    const assistantId = command.movement.assistantId
+    expect(board.assistants.assistantOfficeIds).toContain(assistantId)
+    const next = restoreGameState(JSON.parse(JSON.stringify(applyTurn(start, command).state)))
+    expect(next.assistantByLocation[location]).toEqual({playerId, assistantId})
+    expect(next.playerBoards.find(item => item.playerId === playerId)!.assistants.assistantOfficeIds)
+      .not.toContain(assistantId)
+    expect(JSON.stringify(start)).toBe(original)
+  })
+
   it('uses two tickets and replays a productive response for the displaced bot', () => {
     const players = Array.from({length: 4}, (_, i) => ({id: String(i), name: 'Игрок ' + (i + 1), kind: 'bot' as const}))
     let {state} = createGame({gameId: 'simulation', config: {seed: 0, playerCount: 4}, players})
