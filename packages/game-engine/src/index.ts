@@ -154,7 +154,7 @@ export {
 export { openArtist, type OpenArtistRequest } from './open-artist.js'
 export { determineAvailableMarketColumns, claimReputationToken, placeAuctionBid,
   type MarketActionRequest, type ClaimReputationTokenRequest, type PlaceAuctionBidRequest } from './international-market.js'
-export { chooseBotTurn } from './choose-bot-turn.js'
+export { chooseBotTurn, chooseBotEjection } from './choose-bot-turn.js'
 export { chooseBotAuctionAward } from './choose-bot-auction-award.js'
 export { replacePlayerWithBot } from './replace-player-with-bot.js'
 export { reputationTokenRewards } from './reputation-token-rewards.js'

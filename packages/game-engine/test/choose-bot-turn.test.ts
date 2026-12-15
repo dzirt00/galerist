@@ -1,9 +1,32 @@
 import {describe, expect, it} from 'vitest'
-import {applyTurn, calculateGoalCardCoins, chooseBotAuctionAward, chooseBotStartingLocation, chooseBotTurn,
+import {applyTurn, applyEjectionLocationAction, calculateGoalCardCoins, chooseBotAuctionAward, chooseBotEjection, chooseBotStartingLocation, chooseBotTurn,
   chooseStartingLocation, createGame, getFinalAuctionChoice, replacePlayerWithBot, restoreGameState,
   setupComponentCatalog, startGame, type GameState} from '../src/index.js'
 
 describe('first-level bot', () => {
+  it('uses two tickets and replays a productive response for the displaced bot', () => {
+    const players = Array.from({length: 4}, (_, i) => ({id: String(i), name: 'Игрок ' + (i + 1), kind: 'bot' as const}))
+    let {state} = createGame({gameId: 'simulation', config: {seed: 0, playerCount: 4}, players})
+    while (state.currentStartingLocationPlayerId) state = chooseBotStartingLocation(state).state
+    const start = startGame(state).state
+    expect(chooseBotEjection(start)).toBeNull()
+    const command = chooseBotTurn(start)!
+    expect(command.management?.command.visitorMovementSteps).toHaveLength(2)
+    const pending = applyTurn(start, command).state
+    const saved = JSON.stringify(pending)
+    const id = pending.pendingEjectionOpportunity!.playerId
+    expect(chooseBotTurn(pending)).toBeNull()
+    const choice = chooseBotEjection(pending)!
+    expect(choice).toEqual(chooseBotEjection(restoreGameState(JSON.parse(saved))))
+    if (choice.action.type !== 'applyEjectionLocationAction') throw new Error('Expected a location action')
+    expect(choice.transition).toEqual(applyEjectionLocationAction(pending, id, choice.action.command))
+    expect(choice.transition.state.pendingEjectionOpportunity).toBeNull()
+    expect(choice.transition.state.activePlayerId).toBe(start.activePlayerId)
+    expect(JSON.stringify(pending)).toBe(saved)
+    expect(chooseBotEjection({...pending, players: pending.players.map(player =>
+      player.id === id ? {...player, kind: 'human'} : player)})).toBeNull()
+  })
+
   function playing() {
     const players = [{id: 'human', name: 'Анна', kind: 'human'}, {id: 'bot', name: 'Бот', kind: 'bot'}] as const
     let {state} = createGame({gameId: 'test', config: {seed: 19, playerCount: 2}, players})

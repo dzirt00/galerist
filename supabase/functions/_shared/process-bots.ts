@@ -1,5 +1,5 @@
 import {advanceFinalScoring, advanceTurn, applyTurn, chooseBotAuctionAward, chooseBotStartingLocation, chooseBotTurn,
-  declineEjectionOpportunity, getFinalAuctionChoice, resolveStartingReputation, restoreGameState,
+  chooseBotEjection, getFinalAuctionChoice, resolveStartingReputation, restoreGameState,
   setupComponentCatalog} from '@galerist/game-engine'
 import type {SupabaseClient} from '@supabase/supabase-js'
 import {isActionEvents, isGameJournal, isGameSnapshot, isTurnEnded} from './game-validation.ts'
@@ -53,9 +53,12 @@ function nextAutomaticAction(current: Snapshot) {
   const ejection = state.pendingEjectionOpportunity
   if (ejection) {
     if (!isBot(ejection.playerId)) return null
-    return reveal?.type === 'revealEjectionOrders'
-      ? step(ejection.playerId, {type: 'finishEjectionOrderReveal', orderAction: decline}, applyEjectionOrderReveal(state, ejection.playerId, reveal))
-      : step(ejection.playerId, {type: 'declineEjectionOpportunity'}, declineEjectionOpportunity(state, ejection.playerId))
+    if (reveal?.type === 'revealEjectionOrders') {
+      return step(ejection.playerId, {type: 'finishEjectionOrderReveal', orderAction: decline},
+        applyEjectionOrderReveal(state, ejection.playerId, reveal))
+    }
+    const choice = chooseBotEjection(state)
+    return choice ? step(ejection.playerId, choice.action, choice.transition) : null
   }
   if (current.turnSubmitted) {
     if (!isBot(state.activePlayerId) && !current.automaticTurnAdvance) return null

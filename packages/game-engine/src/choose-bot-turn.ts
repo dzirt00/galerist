@@ -1,12 +1,17 @@
 import {createHash} from 'node:crypto'
+import {applyEjectionLocationAction} from './apply-ejection-location-action.js'
+import {applyEjectionOrderReward} from './apply-ejection-order-reward.js'
+import {applyEjectionVisitorMovement} from './apply-ejection-visitor-movement.js'
+import {declineEjectionOpportunity} from './decline-ejection-opportunity.js'
+import {applyVisitorMovementTickets, type VisitorMovementStep} from './apply-visitor-movement-tickets.js'
 import {applyTurn} from './apply-turn.js'
 import {setupComponentCatalog as catalog, type SetupTicketColor, type StartingLocationId} from './component-catalog.js'
 import {getAvailableArtworkSales} from './available-artwork-sales.js'
 import {validateArtworkPurchaseAvailability} from './artwork-purchase-payment-state.js'
 import {determineAvailableMarketColumns} from './international-market.js'
 import {getTurnDraftVisitorMovementOptions} from './turn-draft-choices.js'
-import {calculateGoalCardCoins} from './final-scoring.js'
-import type {ConfirmedTurnCommand, GameState, LocationActionCommand} from './types.js'
+import {auctionArtworkCoins, calculateGoalCardCoins, calculateMarketLeadership, determineAuctionOrder, reputationReward} from './final-scoring.js'
+import type {ConfirmedTurnCommand, GameState, LocationActionCommand, OrderCardReward} from './types.js'
 import type {OrderRewardChoices} from './order-reward-effect.js'
 
 const sales = 'LOC-SALES_OFFICE'
@@ -17,7 +22,25 @@ const slots = [1, 2, 3] as const
 
 /** Chooses a reproducible legal turn by evaluating candidates with the same command used for human turns. */
 export function chooseBotTurn(state: GameState): ConfirmedTurnCommand | null {
-  const activePlayer = state.players.find(item => item.id === state.activePlayerId)
+  if (state.pendingEjectionOpportunity) return null
+  return evaluateChoices(state)?.turn ?? null
+}
+
+type EjectionAction =
+  | {type: 'declineEjectionOpportunity'}
+  | {type: 'applyEjectionVisitorMovement', steps: readonly VisitorMovementStep[]}
+  | {type: 'applyEjectionOrderReward', command: OrderCardReward}
+  | {type: 'applyEjectionLocationAction', command: LocationActionCommand}
+
+type ResponseChoice = {action: EjectionAction, transition: ReturnType<typeof applyTurn>, score: number}
+
+export function chooseBotEjection(state: GameState): ResponseChoice | null {
+  return state.pendingEjectionOpportunity ? evaluateChoices(state)?.ejection ?? null : null
+}
+
+function evaluateChoices(state: GameState) {
+  const opportunity = state.pendingEjectionOpportunity
+  const activePlayer = state.players.find(item => item.id === (opportunity?.playerId ?? state.activePlayerId))
   const activeBoard = state.playerBoards.find(item => item.playerId === activePlayer?.id)
   if (activePlayer?.kind !== 'bot' || !activeBoard) return null
   const player = activePlayer
@@ -25,6 +48,7 @@ export function chooseBotTurn(state: GameState): ConfirmedTurnCommand | null {
   const playerId = player.id
   const goal = state.privateGoals.goalsByPlayer[playerId]
   const genreByArtworkId = new Map(catalog.artworks.map(artwork => [artwork.id, artwork.genre] as const))
+  const future = state.phase === 'final_round' ? 0 : state.phase === 'ending_current_round' ? 0.45 : 1
   function positionValue(position: GameState) {
     const playerBoard = position.playerBoards.find(item => item.playerId === playerId)!
     const exhibited = playerBoard.gallery.artworkSlots.flatMap(item => item ? [item] : [])
@@ -34,13 +58,35 @@ export function chooseBotTurn(state: GameState): ConfirmedTurnCommand | null {
     const exhibitionValue = exhibited.reduce((sum, item) => sum + item.saleValue, 0)
     const curatorValue = goal ? calculateGoalCardCoins(goal.curatorGoal, exhibitedGenres) : 0
     const dealerValue = goal ? calculateGoalCardCoins(goal.dealerGoal, soldGenres) : 0
-    return exhibitionValue * 0.9 + curatorValue * 0.9 + dealerValue * 0.9 + completedOrders * 4
+    const rivalValue = position.playerBoards.filter(other => other.playerId !== playerId)
+      .reduce((sum, other) => sum + other.gallery.artworkSlots.reduce((n, work) => n + (work?.saleValue ?? 0), 0), 0)
+    return exhibitionValue + curatorValue + dealerValue + completedOrders * 3 * future
+      - rivalValue * 0.45 / (position.players.length - 1)
   }
   const currentPositionValue = positionValue(state)
+  function marketValue(position: GameState) {
+    const playerBoard = position.playerBoards.find(item => item.playerId === playerId)!
+    const placements = position.internationalMarket.marketAssistants.filter(item => item.playerId === playerId).length
+    const leadership = calculateMarketLeadership(position.players, position.internationalMarket.marketAssistants)
+      .filter(item => item.playerId === playerId).reduce((sum, item) => sum + item.coinsAwarded, 0)
+    const reputation = Object.values(playerBoard.boardReputationTokens).reduce((sum, token) => {
+      const reward = reputationReward(position, playerId, token)
+      return sum + reward.coins + reward.influence * 0.5 + future
+    }, 0)
+    const columns = determineAvailableMarketColumns(position, playerId)
+    const vestibule = columns.reduce<number>((sum, column) => sum + (column === 1 ? 2 : 3.5), 0)
+    const rank = determineAuctionOrder(position).indexOf(playerId)
+    const prizes = position.masterpieceAuction.artworks.map(work => auctionArtworkCoins(position, work.genre)).sort((a, b) => b - a)
+    const auction = rank < 0 ? 0 : (prizes[rank] ?? 0) * (1 - 0.35 * future)
+    return leadership * (1 - 0.45 * future) + placements * future + reputation + vestibule * future + auction
+  }
+  const currentMarketValue = marketValue(state)
   const colors = [...catalog.ticketColors].sort((a, b) => state.ticketOffice.ticketsByColor[b] - state.ticketOffice.ticketsByColor[a])
   const firstColor = colors[0]!
   const twoColors = colors.slice(0, 2)
-  const fameArtistId = state.artistMarket.slots.find(artist => artist.isOpen && artist.fame !== 19)?.artistId
+  const owned = board.gallery.artworkSlots.map(work => work?.artistId)
+  const fameArtistId = state.artistMarket.slots.filter(artist => artist.isOpen && artist.fame !== 19)
+    .sort((a, b) => owned.filter(id => id === b.artistId).length - owned.filter(id => id === a.artistId).length)[0]?.artistId
   const choices = {
     requestedTicketColors: twoColors,
     ...(fameArtistId && {fameArtistId}),
@@ -51,32 +97,72 @@ export function chooseBotTurn(state: GameState): ConfirmedTurnCommand | null {
     [color, colors.find(replacement => replacement !== color)!]))
   const tickets = {replacementColorsByRequestedColor}
   let best: {command: ConfirmedTurnCommand, score: number, weight: number} | undefined
+  const responses: ResponseChoice[] = []
+  const ranked: {command: ConfirmedTurnCommand, weight: number, score: number, position: GameState}[] = []
   const candidates: {command: ConfirmedTurnCommand, weight: number}[] = []
   const officeAssistant = board.assistants.assistantOfficeIds[0]
   const currentLocation = catalog.startingLocationOrder.find(location => location === board.galleristPosition)
   const canLeaveAssistant = officeAssistant !== undefined && currentLocation !== undefined
     && state.assistantByLocation[currentLocation] === null
-  const availableOrderRewards = officeAssistant ? slots.filter(slot => {
+  const rewardAssistant = officeAssistant ?? board.ejectedAssistant?.assistantId ?? board.locationAssistants[0]?.assistantId
+  const rewardSource = officeAssistant ? 'office' as const : board.ejectedAssistant ? 'ejected' as const : 'location' as const
+  const availableOrderRewards = rewardAssistant ? slots.filter(slot => {
     const order = board.boardOrders[slot]
     return order.orderId && order.assistant === null
   }).flatMap(orderSlot => [choices, {...choices, requestedTicketColors: [firstColor]}].map(rewardChoices => ({
-    category: 'management_action' as const, orderCardReward: {orderSlot, assistantId: officeAssistant,
+    category: 'management_action' as const, orderCardReward: {orderSlot, assistantId: rewardAssistant, assistantSource: rewardSource,
       choices: {...rewardChoices, ...tickets}},
   }))) : []
 
-  function consider(locationId: StartingLocationId, action: Omit<LocationActionCommand, 'category'>, weight = 0, assistantId?: string) {
-    if (board.galleristPosition === locationId) return
+  function tryEjection(action: EjectionAction, weight = 0) {
+    let transition: ReturnType<typeof applyTurn>
+    try {
+      switch (action.type) {
+        case 'declineEjectionOpportunity': transition = declineEjectionOpportunity(state, playerId); break
+        case 'applyEjectionLocationAction': transition = applyEjectionLocationAction(state, playerId, action.command); break
+        case 'applyEjectionVisitorMovement': transition = applyEjectionVisitorMovement(state, playerId, action.steps); break
+        case 'applyEjectionOrderReward': transition = applyEjectionOrderReward(state, playerId, action.command); break
+      }
+    } catch { return }
+    const score = value(transition, weight)
+    responses.push({action, transition, score})
+  }
+
+  function movements(position: GameState) {
+    const owner = position.players.find(item => item.id === playerId)!
+    const gallery = position.playerBoards.find(item => item.playerId === playerId)!.gallery
+    const paths: VisitorMovementStep[][] = []
+    function extend(steps: VisitorMovementStep[]) {
+      const seen = new Set<string>()
+      for (const option of getTurnDraftVisitorMovementOptions(position, playerId, gallery.visitors, steps, undefined, owner)) {
+        const key = option.destination + option.visitor.type
+        if (!option.available || option.destination === 'plaza' || seen.has(key)) continue
+        seen.add(key)
+        const path = [...steps, {visitorId: option.visitor.id, destination: option.destination}]
+        paths.push(path)
+        if (path.length < 2) extend(path)
+      }
+    }
+    extend([])
+    return paths
+  }
+
+  const canVisit = (location: StartingLocationId) => opportunity
+    ? opportunity.locationId === location : board.galleristPosition !== location
+  function consider(locationId: StartingLocationId, action: Omit<LocationActionCommand, 'category'>, weight = 0, assistantId?: string, before?: VisitorMovementStep[]) {
+    if (!canVisit(locationId)) return
     const locationAction = {category: 'location_action' as const, ...action}
+    if (opportunity) {
+      tryEjection({type: 'applyEjectionLocationAction', command: locationAction}, weight)
+      return
+    }
     const command: ConfirmedTurnCommand = {type: 'perform_turn', playerId, movement: {
       category: 'movement', locationId, ...(assistantId && {assistantId}),
-    }, locationAction}
+    }, locationAction, ...(before && {management: {timing: 'before_location', command: {
+      category: 'management_action', visitorMovementSteps: before,
+    }} as const})}
     candidates.push({command, weight})
-    if (!score(command, weight)) return
-    const steps = getTurnDraftVisitorMovementOptions(state, playerId, board.gallery.visitors, [], locationAction)
-      .filter(option => option.destination !== 'plaza' && player.ticketsByColor[option.visitor.type] > 0)
-    for (const candidate of steps) score({...command, management: {timing: 'after_location', command: {
-      category: 'management_action', visitorMovementSteps: [{visitorId: candidate.visitor.id, destination: candidate.destination}],
-    }}}, weight)
+    score(command, weight)
   }
 
   function score(option: ConfirmedTurnCommand, weight: number) {
@@ -86,9 +172,19 @@ export function chooseBotTurn(state: GameState): ConfirmedTurnCommand | null {
     } catch {
       return false
     }
+    const score = value(result, weight) + jitterFor(option)
+    if (!option.management) ranked.push({command: option, weight, score, position: result.state})
+    if (!best || score > best.score) best = {command: option, score, weight}
+    return true
+  }
+
+  function jitterFor(option: ConfirmedTurnCommand) {
+    return createHash('sha256').update(JSON.stringify([state.config.seed, state.round, option]), 'utf8').digest()[0]! / 1024
+  }
+
+  function value(result: ReturnType<typeof applyTurn>, weight: number) {
     const next = result.state.players.find(item => item.id === playerId)!
     const nextBoard = result.state.playerBoards.find(item => item.playerId === playerId)!
-    const jitter = createHash('sha256').update(JSON.stringify([state.config.seed, state.round, option]), 'utf8').digest()[0]! / 256
     const fame = result.events.reduce((sum, event) =>
       sum + (event.type === 'ArtistFameIncreased' ? (event.fame - event.previousFame) * 0.5 + Number(event.fame === 19) * 3 : 0), 0)
     const saleOpportunity = result.events.reduce((sum, event) =>
@@ -98,21 +194,22 @@ export function chooseBotTurn(state: GameState): ConfirmedTurnCommand | null {
     const usableAssistants = nextBoard.assistants.assistantOfficeIds.length + nextBoard.locationAssistants.length
     const lowReserves = Math.max(0, 5 - next.coins) * 2 + Math.max(0, 2 - next.influence) * 1.5
     const noAssistants = usableAssistants === 0 ? 6 : 0
-    const score = weight + jitter / 4 + (next.coins - player.coins) * 0.8 + (next.influence - player.influence) * 0.48
-      + (next.acquiredArtworkCount - player.acquiredArtworkCount) * 1 + (next.soldArtworkCount - player.soldArtworkCount) * 2
+    const stranded = next.coins < 4 && next.influence < 2 && !result.state.vestibuleVisitors.some(item => item.playerId === playerId)
+    const reserveRisk = stranded ? 12 : 0
+    return weight * future + (next.coins - player.coins) * (1 - 0.15 * future) + (next.influence - player.influence) * 0.48
+      + (next.acquiredArtworkCount - player.acquiredArtworkCount) * (player.acquiredArtworkCount ? 3 : 7) * future + (next.soldArtworkCount - player.soldArtworkCount) * 2
       + positionValue(result.state) - currentPositionValue
-      + (nextBoard.gallery.visitors.length - board.gallery.visitors.length) * 9
+      + marketValue(result.state) - currentMarketValue
+      + (nextBoard.gallery.visitors.length - board.gallery.visitors.length) * 3.5 * future
       + result.events.filter(event => event.type === 'VisitorMoved').length * 0.65
-      + fame + saleOpportunity + ticketSupply * 0.85 + (state.visitorBag.visitors.length - result.state.visitorBag.visitors.length)
-      - lowReserves - noAssistants
-    if (!best || score > best.score) best = {command: option, score, weight}
-    return true
+      + (fame + saleOpportunity + ticketSupply * 0.85 + state.visitorBag.visitors.length - result.state.visitorBag.visitors.length) * future
+      - (lowReserves + noAssistants + reserveRisk) * future
   }
 
   for (const artist of state.artistMarket.slots) {
     const artistId = artist.artistId
     if (!artist.isOpen) {
-      if (!board.contract && board.galleristPosition !== artists) {
+      if (!board.contract && canVisit(artists)) {
         const reward = state.artistSetup.slots.find(item => item.artistId === artistId)?.bonus?.reward
         const visitors = reward === 'VISITOR-ANY' || reward === 'VISITOR-BR' ? botRewardVisitors(state) : [{}]
         for (const visitor of visitors) consider(artists, {openArtist: {...choices, playerId, artistId, ...visitor, ...tickets}}, 1)
@@ -126,7 +223,7 @@ export function chooseBotTurn(state: GameState): ConfirmedTurnCommand | null {
       : ticketReward === 'R+(B/W)' ? ['R', colors.find(color => color !== 'R')!]
       : ticketReward === 'B+(R/W)' ? ['B', colors.find(color => color !== 'B')!] : undefined
     const purchaseType = board.contract?.artistId === artistId ? 'contract' as const : 'regular' as const
-    if (work && board.galleristPosition !== artists && purchaseAvailable(state, playerId, artistId, purchaseType)) {
+    if (work && canVisit(artists) && purchaseAvailable(state, playerId, artistId, purchaseType)) {
       for (const targetInfluence of [undefined, 5, 0]) {
         consider(artists, {artworkPurchase: {playerId, artistId, purchaseType,
           ...(targetInfluence === undefined ? {} : {targetInfluence}), ...(requestedTicketColors && {requestedTicketColors}), ...tickets}},
@@ -136,7 +233,7 @@ export function chooseBotTurn(state: GameState): ConfirmedTurnCommand | null {
     const nextLevel = artist.promotionLevel + 1 as 1 | 2 | 3 | 4 | 5
     const tokenId = state.promotionSupply.tokenIdsByLevel[nextLevel]?.[0]
     const token = catalog.promotionTokens.find(item => item.id === tokenId)
-    if (token && board.galleristPosition !== media) {
+    if (token && canVisit(media)) {
       const visitors = token.reward === 'VISITOR-ANY' ? botRewardVisitors(state) : [{}]
       for (const visitor of visitors) {
         for (const targetInfluence of [undefined, 5, 0]) {
@@ -164,9 +261,9 @@ export function chooseBotTurn(state: GameState): ConfirmedTurnCommand | null {
     for (const orderId of Object.values(state.orderMarket.visibleOrders)) {
       if (!orderId) continue
       const matches = artworkGenres.includes(catalog.orders.find(item => item.id === orderId)?.genre)
-      if (matches || unfulfilledOrders === 0) consider(sales, {receiveOrder: {orderActions: [{
+      if (matches || unfulfilledOrders === 0 || player.coins < 6 || player.influence < 3) consider(sales, {receiveOrder: {orderActions: [{
         typeAction: 'ACCEPT_ORDER', orderId, orderSlot: slot, requestedColor: firstColor, ...tickets,
-      }]}}, matches ? 6 : -1)
+      }]}}, matches ? 6 : catalog.orders.find(item => item.id === orderId)?.reward === 'COINS' ? 3 : -1)
     }
   }
   for (const sale of getAvailableArtworkSales(board)) {
@@ -177,28 +274,59 @@ export function chooseBotTurn(state: GameState): ConfirmedTurnCommand | null {
   }
   consider(sales, {receiveOrder: {orderActions: choices.orderActions}}, -4)
   consider(sales, {receiveOrder: {orderActions: [{typeAction: 'REFRESH'}, {typeAction: 'DECLINE'}]}}, -3)
-  const assistantId = officeAssistant ?? board.locationAssistants[0]?.assistantId
-  if (assistantId && board.galleristPosition !== market) {
-    const columns = determineAvailableMarketColumns(state, playerId)
+  const assistantId = rewardAssistant
+  if (assistantId && canVisit(market)) {
     const occupied = new Set(state.internationalMarket.marketAssistants.map(item => item.cellId))
-    const assistant = {playerId, assistantId, assistantSource: officeAssistant ? 'office' as const : 'location' as const,
+    const assistant = {playerId, assistantId, assistantSource: rewardSource,
       choices: {...choices, ...tickets}}
-    for (const cell of catalog.marketBidCells.filter(cell => columns.includes(cell.column) && !occupied.has(cell.id))) {
-      for (const targetInfluence of [undefined, 5, 0]) {
-        consider(market, {placeAuctionBid: {...assistant, cellId: cell.id, ...(targetInfluence === undefined ? {} : {targetInfluence})}}, 2)
+    const freeCells = catalog.boardReputationCells.filter(cell => !Object.hasOwn(board.boardReputationTokens, cell.id) &&
+      (board.thirdPartitionReputationTokenId === null || cell.reward !== 'HIRE-FREE'))
+    // Keep one simple reward available for the automatic starting token.
+    const rewards = freeCells.filter(cell => board.thirdPartitionReputationTokenId === null || cell.reward !== 'INFLUENCE')
+    const initial = determineAvailableMarketColumns(state, playerId)
+    function marketActions(position: GameState, before?: VisitorMovementStep[]) {
+      const columns = determineAvailableMarketColumns(position, playerId).filter(column => !before || !initial.includes(column))
+      if (!columns.length) return
+      for (const cell of catalog.marketBidCells.filter(cell => columns.includes(cell.column) && !occupied.has(cell.id))) {
+        const bidChoices = cell.reward === 'TICKET-ANY' ? {...assistant.choices, requestedTicketColors: [firstColor]} : assistant.choices
+        for (const targetInfluence of [undefined, 5, 0]) {
+          consider(market, {placeAuctionBid: {...assistant, choices: bidChoices, cellId: cell.id, ...(targetInfluence === undefined ? {} : {targetInfluence})}}, 1, undefined, before)
+        }
       }
-    }
-    const visitorId = state.vestibuleVisitors.find(item => item.playerId === playerId)?.vestibuleVisitor.id
-    if (visitorId) {
-      const freeCells = catalog.boardReputationCells.filter(cell => !Object.hasOwn(board.boardReputationTokens, cell.id) &&
-        (board.thirdPartitionReputationTokenId === null || cell.reward !== 'HIRE-FREE'))
-      const boardCell = freeCells.find(cell => cell.reward === 'INFLUENCE') ??
-        freeCells.find(cell => cell.reward === 'COINS') ?? freeCells.find(cell => cell.reward !== 'VISITOR-ANY')
-      if (boardCell) for (const cell of state.internationalMarket.marketReputationCells.filter(cell =>
+      const visitors = new Map(position.vestibuleVisitors.filter(item => item.playerId === playerId)
+        .map(item => [item.vestibuleVisitor.type, item.vestibuleVisitor.id]))
+      for (const cell of position.internationalMarket.marketReputationCells.filter(cell =>
         columns.includes(cell.column) && !occupied.has(cell.cellId))) {
-        consider(market, {claimReputationToken: {...assistant, cellId: cell.cellId, boardCellId: boardCell.id, visitorId}}, 4)
+        for (const visitorId of visitors.values()) for (const boardCell of rewards) {
+          consider(market, {claimReputationToken: {...assistant, cellId: cell.cellId, boardCellId: boardCell.id, visitorId}}, 2, undefined, before)
+        }
       }
     }
+    marketActions(state)
+    if (!opportunity) {
+      const seen = new Set<string>()
+      for (const path of movements(state)) {
+        if (path.some(step => step.destination !== 'vestibule')) continue
+        let position: GameState
+        try { position = applyVisitorMovementTickets(state, playerId, path).state } catch { continue }
+        const key = determineAvailableMarketColumns(position, playerId).join()
+        if (seen.has(key)) continue
+        seen.add(key)
+        marketActions(position, path)
+      }
+    }
+  }
+  if (opportunity) {
+    tryEjection({type: 'declineEjectionOpportunity'})
+    for (const steps of movements(state)) tryEjection({type: 'applyEjectionVisitorMovement', steps})
+    for (const reward of availableOrderRewards) tryEjection({type: 'applyEjectionOrderReward', command: reward.orderCardReward})
+    return {turn: null, ejection: responses.sort((a, b) => b.score - a.score)[0] ?? null}
+  }
+  // Limit the second pass to promising actions to bound server CPU time.
+  for (const entry of ranked.sort((a, b) => b.score - a.score).slice(0, 4)) {
+    for (const steps of movements(entry.position)) score({...entry.command, management: {
+      timing: 'after_location', command: {category: 'management_action', visitorMovementSteps: steps},
+    }}, entry.weight)
   }
   for (const reward of availableOrderRewards) {
     if (best) score({...best.command, management: {timing: 'after_location', command: reward}}, best.weight)
@@ -208,7 +336,7 @@ export function chooseBotTurn(state: GameState): ConfirmedTurnCommand | null {
       for (const reward of availableOrderRewards) score({...command, management: {timing: 'before_location', command: reward}}, weight)
     }
   }
-  return best?.command ?? null
+  return {turn: best?.command ?? null, ejection: null}
 }
 
 

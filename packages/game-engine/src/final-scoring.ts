@@ -94,7 +94,7 @@ function pendingAuctionChoice(state: FinalScoringGameState, order: readonly Play
   return { playerId, artworks }
 }
 
-function auctionArtworkCoins(state: FinalScoringGameState, genre: ArtworkGenre): number {
+export function auctionArtworkCoins(state: GameState, genre: ArtworkGenre): number {
   const artists = state.artistMarket.slots.filter(item => item.isOpen && item.genre === genre && item.fame !== null)
   const highestFame = Math.max(-1, ...artists.map(item => item.fame!))
   const prices = artists.filter(item => item.fame === highestFame).map(item => calculateArtworkSaleValue(item.artistId, item.fame!))
@@ -145,7 +145,7 @@ function genreOf(artworkId: string): ArtworkGenre {
  * Рассчитывает монеты и влияние одного жетона по формулам REP-001–020 раздела 17.1.
  * Возвращает награду без изменения состояния; ограничение влияния применяется при начислении.
  */
-function reputationReward(state: GameState, playerId: string, tokenId: string): { coins: number; influence: number } {
+export function reputationReward(state: GameState, playerId: string, tokenId: string): { coins: number; influence: number } {
   const board = state.playerBoards.find(item => item.playerId === playerId)!
   const player = state.players.find(item => item.id === playerId)!
   const exhibited = board.gallery.artworkSlots.flatMap(item => item ? [item] : [])

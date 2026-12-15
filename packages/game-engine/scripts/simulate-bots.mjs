@@ -1,6 +1,6 @@
 import {strict as assert} from 'node:assert'
 import {
-  advanceFinalScoring, advanceTurn, applyTurn, chooseBotAuctionAward, chooseBotStartingLocation, chooseBotTurn, chooseStartingLocation,
+  advanceFinalScoring, advanceTurn, applyTurn, chooseBotEjection, chooseBotAuctionAward, chooseBotStartingLocation, chooseBotTurn, chooseStartingLocation,
   createGame, declineEjectionOpportunity, getFinalAuctionChoice, resolveStartingReputation,
   replacePlayerWithBot, restoreGameState, startGame,
   setupComponentCatalog,
@@ -11,11 +11,17 @@ const seedCount = Number(process.argv[3] ?? 1)
 const humanCount = process.argv.includes('--mixed') ? 2 : process.argv.includes('--solo') ? 1 : 0
 assert.ok(Number.isSafeInteger(startingSeed) && Number.isSafeInteger(seedCount) && seedCount > 0)
 
+// Supply a saved choose-bot-turn.js from the previous build next to the engine modules.
+const baselinePath = process.argv.find(arg => arg.startsWith('--baseline='))?.split('=')[1]
+const baseline = baselinePath ? (await import(baselinePath)).chooseBotTurn : null
+const seats = baseline ? [0, 1, 2, 3] : [null]
 const failures = []
 let completed = 0
 let total = 0
 for (let seed = startingSeed; seed < startingSeed + seedCount; seed++) {
-  for (const playerCount of [2, 3, 4]) {
+  for (const seat of seats) for (const playerCount of baseline ? [4] : [2, 3, 4]) {
+    const old = id => baseline && Number(id) !== seat
+    const responses = {}
     if (playerCount <= humanCount) continue
     total++
     const players = Array.from({length: playerCount}, (_, index) => ({
@@ -33,12 +39,16 @@ for (let seed = startingSeed; seed < startingSeed + seedCount; seed++) {
       for (let turn = 0; state.phase !== 'finished' && turn < 180; turn++) {
         if (state.phase === 'final_scoring') {
           const auction = getFinalAuctionChoice(state)
-          state = advanceFinalScoring(state, auction ? chooseBotAuctionAward(state) : undefined).state
+          // Script a human auction choice without changing the saved players.
+          const choice = auction ? chooseBotAuctionAward({...state, players: state.players.map(player =>
+            player.id === auction.playerId ? {...player, kind: 'bot'} : player)}) : undefined
+          state = advanceFinalScoring(state, choice).state
           continue
         }
         const actor = state.players.find(player => player.id === state.activePlayerId)
         // A scripted human uses the same legal candidates and submits to the original mixed snapshot.
-        const command = chooseBotTurn(actor.kind === 'human' ? replacePlayerWithBot(state, actor.id).state : state)
+        const choose = old(actor.id) ? baseline : chooseBotTurn
+        const command = choose(actor.kind === 'human' ? replacePlayerWithBot(state, actor.id).state : state)
         if (!command) {
           const player = state.players.find(item => item.id === state.activePlayerId)
           const board = state.playerBoards.find(item => item.playerId === state.activePlayerId)
@@ -49,46 +59,57 @@ for (let seed = startingSeed; seed < startingSeed + seedCount; seed++) {
           throw new Error(`no candidate on turn ${turn + 1}${details}`)
         }
         state = applyTurn(state, command).state
-        const reputation = state.playerBoards.find(board => Object.keys(board.reputationTokenArtworkIds ?? {}).length)
-        if (reputation) {
-          const visitor = state.vestibuleVisitors.find(item => item.playerId === reputation.playerId)
-          const colors = setupComponentCatalog.ticketColors
-          const choices = {
-            fameArtistId: state.artistMarket.slots.find(artist => artist.isOpen)?.artistId,
-            requestedTicketColors: colors.slice(0, 2),
-            replacementColorsByRequestedColor: Object.fromEntries(colors.map(color =>
-              [color, colors.find(other => other !== color)])),
-            visitorType: state.plazaVisitors.find(item => item.type !== 'W')?.type ?? 'B',
+        for (let pending = 0; pending < 4; pending++) {
+          const reputation = state.playerBoards.find(board => Object.keys(board.reputationTokenArtworkIds ?? {}).length)
+          if (reputation) {
+            const visitor = state.vestibuleVisitors.find(item => item.playerId === reputation.playerId)
+            const colors = setupComponentCatalog.ticketColors
+            const choices = {
+              fameArtistId: state.artistMarket.slots.find(artist => artist.isOpen)?.artistId,
+              requestedTicketColors: colors.slice(0, 2),
+              replacementColorsByRequestedColor: Object.fromEntries(colors.map(color =>
+                [color, colors.find(other => other !== color)])),
+              visitorType: state.plazaVisitors.find(item => item.type !== 'W')?.type ?? 'B',
+            }
+            const cells = setupComponentCatalog.boardReputationCells.filter(cell =>
+              !Object.hasOwn(reputation.boardReputationTokens, cell.id))
+            let resolved = false
+            for (const cell of cells) {
+              try {
+                state = resolveStartingReputation(state, reputation.playerId, {
+                  boardCellId: cell.id, ...(visitor && {visitorId: visitor.vestibuleVisitor.id}), choices,
+                }).state
+                resolved = true
+                break
+              } catch { /* Try another legal board reward. */ }
+            }
+            if (!resolved) {
+              if (cells.length) throw new Error('no valid starting reputation choice')
+              state = resolveStartingReputation(state, reputation.playerId).state
+            }
+            continue
           }
-          const cells = setupComponentCatalog.boardReputationCells.filter(cell =>
-            !Object.hasOwn(reputation.boardReputationTokens, cell.id))
-          let resolved = false
-          for (const cell of cells) {
-            try {
-              state = resolveStartingReputation(state, reputation.playerId, {
-                boardCellId: cell.id, ...(visitor && {visitorId: visitor.vestibuleVisitor.id}), choices,
-              }).state
-              resolved = true
-              break
-            } catch { /* Try another legal board reward. */ }
+          if (!state.pendingEjectionOpportunity) break
+          const id = state.pendingEjectionOpportunity.playerId
+          if (old(id) || state.players.find(player => player.id === id).kind === 'human') {
+            state = declineEjectionOpportunity(state, id).state
+          } else {
+            const choice = chooseBotEjection(state)
+            responses[choice.action.type] = (responses[choice.action.type] ?? 0) + 1
+            state = choice.transition.state
           }
-          if (!resolved) {
-            if (cells.length) throw new Error('no valid starting reputation choice')
-            state = resolveStartingReputation(state, reputation.playerId).state
-          }
-        }
-        if (state.pendingEjectionOpportunity) {
-          state = declineEjectionOpportunity(state, state.pendingEjectionOpportunity.playerId).state
         }
         state = advanceTurn(state).state
       }
       assert.equal(state.phase, 'finished')
       assert.deepEqual(restoreGameState(JSON.parse(JSON.stringify(state))), state)
       completed++
-      console.log(JSON.stringify({seed, playerCount,
+      console.log(JSON.stringify({seed, playerCount, seat, responses, winners: state.winnerIds,
+        market: state.players.map(player => state.internationalMarket.marketAssistants
+          .filter(item => item.playerId === player.id).map(item => item.cellId)),
         coins: state.players.map(player => ({id: player.id, coins: player.coins}))}))
     } catch (error) {
-      failures.push({seed, playerCount, error: error.message})
+      failures.push({seed, playerCount, seat, error: error.message})
       console.error(JSON.stringify(failures.at(-1)))
     }
   }
